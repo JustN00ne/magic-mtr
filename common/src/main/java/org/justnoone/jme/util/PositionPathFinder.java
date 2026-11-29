@@ -116,6 +116,64 @@ public final class PositionPathFinder {
         return best == null ? new ObjectArrayList<>() : best.path;
     }
 
+    /**
+     * The nodes of the fastest way from one node to another, or {@code null} if there is none (or the time ran out).
+     *
+     * @param startAngle direction of travel at the start node, or {@code null} for any direction
+     */
+    @Nullable
+    public static NodePath findNodePath(Data data, TransportMode transportMode, Position startPosition, @Nullable Angle startAngle, Position endPosition, long deadlineMillis) {
+        if (data == null || transportMode == null || startPosition == null || endPosition == null) {
+            return null;
+        }
+        if (startPosition.equals(endPosition)) {
+            final ObjectArrayList<Position> positions = new ObjectArrayList<>();
+            positions.add(startPosition);
+            return new NodePath(positions, startAngle);
+        }
+        final FlexiblePathFinder pathFinder = new FlexiblePathFinder(data, transportMode, startPosition, startAngle, endPosition);
+        for (int i = 0; i < 1 << 20 && System.currentTimeMillis() < deadlineMillis; i++) {
+            final NodePath nodePath = pathFinder.tickToNodePath();
+            if (nodePath != null) {
+                return nodePath.positions.size() < 2 ? null : nodePath;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The rails along the nodes, as path data of the stop {@code stopIndex} (none of them a stop), or an empty list if two
+     * nodes are not connected.
+     */
+    public static ObjectArrayList<PathData> toPathData(Data data, ObjectArrayList<Position> positions, int stopIndex) {
+        final ObjectArrayList<PathData> path = new ObjectArrayList<>();
+        for (int i = 1; i < positions.size(); i++) {
+            final Position position1 = positions.get(i - 1);
+            final Position position2 = positions.get(i);
+            final Rail rail = Data.tryGet(data.positionsToRail, position1, position2);
+            if (rail == null) {
+                return new ObjectArrayList<>();
+            }
+            final boolean turnBack = rail.canTurnBack() && i < positions.size() - 1 && positions.get(i + 1).equals(position1);
+            path.add(new PathData(rail, 0, turnBack ? 1 : 0, stopIndex, position1, position2));
+        }
+        return path;
+    }
+
+    public static final class NodePath {
+        public final ObjectArrayList<Position> positions;
+        /**
+         * Direction of travel at the last node, or {@code null} if unknown.
+         */
+        @Nullable
+        public final Angle endAngle;
+
+        private NodePath(ObjectArrayList<Position> positions, @Nullable Angle endAngle) {
+            this.positions = positions;
+            this.endAngle = endAngle;
+        }
+    }
+
     @Nullable
     private static PathCandidate tryFindPath(
             Data data,
@@ -307,6 +365,33 @@ public final class PositionPathFinder {
 
             final ObjectArrayList<PathData> path = buildPathData(data, transportMode, endSavedRail, stopIndex, cruisingAltitude, positions);
             return new PathCandidate(path, totalDuration);
+        }
+
+        /**
+         * @return {@code null} while still searching, the nodes (empty if there is no way) when done
+         */
+        @Nullable
+        private NodePath tickToNodePath() {
+            final ObjectArrayList<ConnectionDetails<PositionAndAngle>> connectionDetailsList = findPath();
+            if (connectionDetailsList == null) {
+                return null;
+            }
+            final ObjectArrayList<Position> positions = new ObjectArrayList<>();
+            if (connectionDetailsList.isEmpty()) {
+                return new NodePath(positions, null);
+            }
+            positions.add(startPosition);
+            Angle endAngle = null;
+            for (final ConnectionDetails<PositionAndAngle> details : connectionDetailsList) {
+                if (details == null || details.node == null || details.node.position == null) {
+                    continue;
+                }
+                if (!details.node.position.equals(positions.get(positions.size() - 1))) {
+                    positions.add(details.node.position);
+                }
+                endAngle = details.node.angle;
+            }
+            return new NodePath(positions, endAngle);
         }
 
         @Override

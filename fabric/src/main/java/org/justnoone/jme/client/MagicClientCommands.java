@@ -111,14 +111,16 @@ public final class MagicClientCommands {
                         .executes(context -> jme$syncDashboardRailPositions(context.getSource()))));
 
         final LiteralArgumentBuilder<Object> debug = LiteralArgumentBuilder.literal("debug");
+        // These run here (this game's config and state) and also on the server the player is on, as the server's
+        // /magic debug does the same there and Fabric never passes a client command on.
         debug.then(LiteralArgumentBuilder.literal("config")
                 .then(LiteralArgumentBuilder.literal("reload")
-                        .executes(context -> jme$reloadConfig(context.getSource())))
+                        .executes(context -> { jme$passWhileForwarding(); return jme$alsoOnServer("magic debug config reload", jme$reloadConfig(context.getSource())); }))
                 .then(LiteralArgumentBuilder.literal("status")
-                        .executes(context -> jme$configStatus(context.getSource()))));
+                        .executes(context -> { jme$passWhileForwarding(); return jme$alsoOnServer("magic debug config status", jme$configStatus(context.getSource())); })));
         debug.then(LiteralArgumentBuilder.literal("reload")
                 .then(LiteralArgumentBuilder.literal("all")
-                        .executes(context -> jme$reloadState(context.getSource())))
+                        .executes(context -> { jme$passWhileForwarding(); return jme$alsoOnServer("magic debug reload all", jme$reloadState(context.getSource())); }))
                 .then(LiteralArgumentBuilder.literal("resources")
                         .executes(context -> jme$reloadResources(context.getSource()))));
         debug.then(LiteralArgumentBuilder.literal("dashboard")
@@ -129,7 +131,59 @@ public final class MagicClientCommands {
 
         root.then(debug);
         root.then(settings);
+        // Fabric runs a client command whenever its first word matches, and does not pass on "/magic auth"
+        // or "/magic waypoint ..." (the server's /magic) when the client tree has no such
+        // subcommand: it shows "incorrect argument" instead. Anything the client does not know goes to the server.
+        root.then(com.mojang.brigadier.builder.RequiredArgumentBuilder.<Object, String>argument("command", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                .executes(context -> {
+                    jme$passWhileForwarding();
+                    jme$forward("magic " + com.mojang.brigadier.arguments.StringArgumentType.getString(context, "command"));
+                    return Command.SINGLE_SUCCESS;
+                }));
         return root;
+    }
+
+    /**
+     * Sends the same command to the server, when it is another computer (in singleplayer and on a LAN host the
+     * integrated server shares this game's config, so it is reloaded already) and the player may run it there
+     * (the server's /magic debug needs op level 2).
+     */
+    /** True while this class sends a command to the server (see {@link #jme$forward}). */
+    private static boolean jme$forwarding;
+
+    /**
+     * Sends a command to the server. Fabric runs every command the game sends through the client commands first, so
+     * the command comes straight back to this tree; while forwarding, {@link #jme$passWhileForwarding} makes the tree
+     * answer "unknown command", which is the one answer Fabric passes on to the server unchanged. Without this the
+     * command was forwarded to itself until the game crashed (StackOverflowError).
+     */
+    private static void jme$forward(String command) {
+        if (jme$forwarding) {
+            return;
+        }
+        jme$forwarding = true;
+        try {
+            org.justnoone.jme.compat.McClientCompat.sendServerCommand(command);
+        } finally {
+            jme$forwarding = false;
+        }
+    }
+
+    private static void jme$passWhileForwarding() throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if (jme$forwarding) {
+            throw com.mojang.brigadier.exceptions.CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create();
+        }
+    }
+
+    private static int jme$alsoOnServer(String command, int clientResult) {
+        try {
+            final MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && !client.isIntegratedServerRunning() && client.player.hasPermissionLevel(2)) {
+                jme$forward(command);
+            }
+        } catch (Throwable ignored) {
+        }
+        return clientResult;
     }
 
     private static int jme$reloadConfig(Object source) {

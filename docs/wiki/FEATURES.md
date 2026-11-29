@@ -350,6 +350,169 @@ Where exports go:
 - `config/MAGIC/exports/`
 - Filenames are timestamped, e.g. `rails-20260101-235959-viewport.png`
 
+### Whole Network From The Web Map
+
+What it does:
+- The Dashboard map also shows the rails and the terrain of chunks this client never loaded, from the server's web map
+  (port 8088): rails from `/api/rail-tiles`, the world map from `/api/tiles` (top view, overworld only).
+- Only what is on screen is loaded, in the detail of the zoom, in the background. Rails load again when the server's
+  rail version changes, the world map every two minutes.
+- Zoomed far out, only the web map's simplified rails are drawn.
+
+Requirements:
+- The server runs MAGIC's web map, and players can reach its port. Set `publicUrl` in
+  `config/MAGIC/configs/dashboard_server.json` if players reach the map at another address than the server's
+  (eg behind a proxy); otherwise the Dashboard uses the host the player joined, with the map's port.
+- In singleplayer the game's own web map is used.
+- If the map cannot be reached, the Dashboard shows what it showed before and asks again a minute later.
+
+### Route Waypoints
+
+What it does:
+- Makes a route's trains run through rail nodes you pick between two stops, eg to take one track of a junction
+  and not the other one, or a longer line that MTR's fastest path would skip.
+
+How to use:
+1. Edit a route in the Dashboard (the route's stops are shown on the map).
+2. Move the mouse over the map: a ring shows the snap radius, and the rail node a click would pick is circled.
+   - The radius is 100 pixels. Where rails run close together it shrinks to half the distance between the closest
+     node and the closest node of another rail, so only a click clearly next to a rail picks it.
+3. Click (do not drag) to add a waypoint. It goes to the part of the route it is closest to (or after the last stop),
+   where it makes the shortest detour. The route's line on the map goes through it.
+4. Right click a waypoint to remove it.
+5. Finish editing the route: the waypoints are sent to the server and the route's depots are generated again.
+
+Notes:
+- Each waypoint belongs to the way after one stop. When stops are added or removed in front of it, it moves with its
+  stop; when its stop is removed it is shown grey and no longer used.
+- If no way through a waypoint can be found (eg its rail was removed), the trains keep MTR's way between those two
+  stops, and the server log says which waypoint.
+- At most 64 waypoints per route. Stored in `config/MAGIC/configs/route_waypoints.json`.
+
+## Platform Stop Position
+
+The platform screen's `Stop Position` button opens a drawing of the platform with a train on it:
+- Drag the yellow line to where the front of the train stops (it snaps to whole blocks), or use `Start`, `Middle` or
+  `End (MTR)`.
+- The train drawn is one of the trains of the depots whose routes stop at the platform; the button at the bottom
+  switches between them and names the depot of the train shown (trains with the same cars and length are listed once).
+- `In` and `Out` mark the end where trains come in and the end where they leave.
+- A train never stops with its rear off the platform when it fits on it: if the line is too close to the entry for a
+  train, the drawing shows where it really stops.
+- Saved in `config/MAGIC/configs/platform_stop_positions.json`: `"middle"`, `"start"`, or a number from 0 (the end
+  where trains come in) to 1 for a custom line.
+
+## Car Stop Markers
+
+Boards that make trains of different lengths stop at different places on the same platform. Six kinds, all in the
+MAGIC creative tab:
+- `Car Stop Marker`: the British board (black, white figures, "Car stop" along the bottom). For every train.
+- `Car Stop Marker (NL Intercity)`: the Dutch blue diamond with white figures. By default for trains on
+  **Intercity** routes.
+- `Car Stop Marker (NL Sprinter)`: the Dutch white diamond with blue figures. By default for trains on
+  **Regional Rail**, **Metro** and **Commuter Rail** routes.
+- A Dutch board shows **one number** (or none: the blank board, for every train); there are no ranges. A train with no
+  board of its own stops at the **next higher** number (a 3-car train at the `4`), and longer than every number, at
+  the blank board. Ranges saved by earlier versions become their largest number (`4-8` becomes `8`).
+- `Stopping Board (France)`: white on a black square. `TT` (tête de train) for every train; car counts with a `V`
+  (`3V`, or `10/12 V` for both 10 and 12 cars) for trains that are not TGVs; or `TGV` and the number of coupled sets
+  (1 or 2), for TGVs only. A train is a TGV when one of its cars' MTR vehicle IDs, or its route's name, contains
+  `TGV`. Its sets are counted from its cars (each set starts with the same power car as the front of the train), or
+  from its length (one set per 200 blocks) when all cars have the same ID. A TGV with no TGV board of its own stops
+  at `TT`; a train whose car count no board lists, too.
+- `Stop Board Ne 5 (Germany)` (white H on black) and `Stop Board Ne 5, White (Germany)` (black H on white): the H with a
+  plate below giving a train length (`130 m`), or no plate. As in the German signal book: a train stops at the
+  **first** board it reaches whose length is equal to or longer than the train, and at the latest at the H without a
+  plate. The plate appears when a length is saved.
+- The route types of each Dutch marker can be changed in its screen (eg a blue board for one metro stock and a white
+  one for another). Trains on route types a Dutch marker is not set for ignore it.
+- A Dutch marker can count trains by length, as in the Netherlands, where the figures count cars of the shortest
+  train of the kind: set **Car length** to the length in blocks of one such car, and a train counts as its length
+  divided by it, rounded up (6 cars of 25 blocks with a car length of 20 count as 8). Left empty, the marker counts
+  the train's own cars.
+
+How to use:
+1. Place a `Car Stop Marker` (MAGIC creative tab) next to an MTR platform, where the **front** of the train should
+   stop. The board faces you.
+2. Sneak + right-click it with MTR's brush and pick its rule:
+   - **Car count**, eg `4`: trains of 4 cars.
+   - **Range**, eg `4` to `8`: trains of 4 to 8 cars (British boards only).
+   - **S**: every train that no other marker of the platform matches.
+   - Dutch boards: **Number** or **All (blank)**. French boards: **Cars** (`8` or `10/12`), **TGV** (sets) or **TT**.
+     German boards: **Length** (metres = blocks) or **No plate**.
+3. Click **Save**. The marker links itself to the closest MTR platform (its rail within 6 blocks to the side and
+   4 up or down) and the chat names the platform. The board shows the rule (`?` while it has none).
+
+How trains use them:
+- A train coming into the platform stops with its front level with: a French TGV board for its sets; else the marker
+  whose rule matches its number of cars; else a German board (first fitting length plate); else a Dutch board (next
+  higher number); else the platform's `S` / blank / `TT` / plain H marker; if there is none either, as before (the platform's stop position, or
+  MTR's end of the platform).
+- Markers work in both directions: the place along the platform is what counts.
+- Two markers of one platform cannot match the same car count, and a platform has at most one `S` marker: such a
+  rule is refused, with the marker it overlaps. Intercity and Sprinter markers never overlap each other (they are for
+  different trains), so a platform can have an IC `8` and a Sprinter `8`, and an `S` of each; a British marker
+  overlaps both.
+- A train's route type is the one of the route it is running (MAGIC's route type selector in MTR's route screen).
+- Dutch markers only overlap when they share a route type.
+- **Clear** in the screen removes the rule; breaking the block removes the marker.
+- The marker is a piece of MTR's signal pole with a black board on its face (where MTR's signal heads go), so it
+  lines up with MTR signal poles: stack them under and over it to put the board at the height you want. The rule
+  (any count or range, or `S`) and "Car stop" are written on the board in Gill Sans Bold; `?` while it has no rule.
+- The Dutch markers are the same pole with a diamond board (a square standing on a corner). The rule is written in the
+  middle; the `S` rule ("All (blank)" in the screen) leaves the diamond blank, like the Dutch board for every train.
+- Stored in `config/MAGIC/configs/car_stop_markers.json` on the server.
+
+## Station Codes
+
+A station can have a short code, eg `LIP` or `LMI` for "Lorem Ipsum":
+- Set it in MTR's station screen, in the `Code` field next to the fare zone: up to 4 letters or digits, stored in upper
+  case. Two stations cannot have the same code. Leave it empty to remove it.
+- Web map: search finds stations by code (an exact code first), and the code shows before the name in the panel.
+  Zoomed out, while any station has a code, stations are labelled with their codes only, from further out than names;
+  stations without a code get no label there.
+- Stored in `config/MAGIC/configs/station_codes.json` (station ID in hexadecimal to code).
+
+## Train Signals
+
+Light signals with MAGIC's models that work exactly like MTR's own signal lights: same placement and rotation (22.5°
+steps), the MTR brush opens MTR's signal colour screen (which signal colours the signal follows, redstone in/out), and
+the aspect comes from MTR's signal blocks the same way as for MTR's 4-aspect signal. They do not stop trains
+themselves: MTR's signal blocks do.
+
+Blocks (MAGIC creative tab):
+- `Portuguese 4-Aspect Signal` (4 blocks tall, with its own post)
+- `Portuguese 4-Aspect Signal (Head Only)` (the same signal without its post, the head starting at the bottom of the
+  block; put it on MTR's signal poles)
+- `German Ks Main Signal (Head Only)`, `German Ks Block Signal (Head Only)`, `German Ks Distant Signal (Head Only)` (signal heads only; put them on
+  `German Ks Signal Pole` blocks, or on MTR's signal poles)
+- `German Ks Signal Pole`: the German signals' green lattice mast (model by JN, on the German signals' texture). Stack
+  as many blocks as you need, like MTR's signal poles; the highest block gets the mast's closed top. A German signal
+  head placed on it sits on the mast like on real Ks signals: the mast's top goes up into the head's green clamp, under
+  its platform, and the lattice side of the mast faces across the track (its narrow side faces the train). Poles turn in 22.5° steps like the signals, and a pole or signal
+  placed on or under a pole or MAGIC signal faces the same way as it. The pole is only a model: the brush does nothing
+  on it.
+
+How to use:
+1. Paint the track with MTR's signal colours, as for MTR's signals.
+2. Place the signal next to the track like an MTR signal light; it links itself to the closest rail node next to it
+   (MTR's search: a few blocks around the signal). Without a rail node it stays dark.
+3. Optional: right-click it with MTR's brush to pick the signal colours it follows.
+
+Aspects (MTR's aspect: the block is occupied; then for 2 seconds and 2 more seconds while the train runs on; clear):
+
+| MTR aspect | Portuguese | German main | German block | German distant |
+|---|---|---|---|---|
+| occupied | red | red (Hp 0) | red | yellow (Ks 2) |
+| first 2 s after | lower yellow | yellow (Ks 2) | green | yellow (Ks 2) |
+| next 2 s | both yellows | green (Ks 1) | green | green (Ks 1) |
+| clear | green | green (Ks 1) | green | green (Ks 1) |
+
+Notes:
+- The models are converted from the files at the repository root (`sinal_4.obj`, `german_signal_i_think.bbmodel`,
+  `german signal poles/model.obj` and `col.png`, reduced to 2048 × 2048) with `python -I tools/convert_signals.py .`.
+  The mast is made of 0.31 m cells; one pole block is three cells (0.93 m, stretched to one block).
+
 ## Alternative Platforms (Dynamic Platform Rerouting)
 
 What it does:
@@ -587,18 +750,35 @@ File format example:
 ```
 (`return_to_depot` from older versions is treated as `despawn`.)
 
+## Route Settings (Timetable And Headcode Class)
+
+MTR's route screen has a **Timetable** button that opens the route's settings:
+- **Departs +** for each stop: when the train leaves it, counted from its departure from the depot (`H:MM:SS`, real
+  time); blank keeps the platform's dwell time. MAGIC turns the times into dwell times, so MTR's timetable, PIDS and
+  delays match them.
+- **Minimum dwell time**: no stop of the route is shorter, late trains included (at most 1 hour).
+- **Headcode class** (`9` > `1` > `2` > `3`, or none): the overtaking order at stations with alternative platforms.
+- **Save** regenerates the route's depots; **Remove** deletes the settings. Stored in
+  `config/MAGIC/configs/route_timetables.json` on the server.
+
+Step-by-step guide for players: [TUTORIAL-ROUTE-SETTINGS.md](TUTORIAL-ROUTE-SETTINGS.md).
+
 ## Cron Timetables
 
 What it does:
 - Schedules a depot's departures with a standard five-field cron expression
-  (`minute hour day-of-month month day-of-week`) instead of MTR's hourly frequencies or departure list.
+  (`minute hour day-of-month month day-of-week`), or a six-field one with seconds in front
+  (`second minute hour day-of-month month day-of-week`), instead of MTR's hourly frequencies or departure list.
+- Several expressions, separated by `;`, combine: a departure runs when any of them schedules it.
 - Depots without a cron timetable keep using MTR's own scheduling unchanged.
 
 Where:
 - MTR depot screen -> `Cron` (next to `Cancellations`; shows `Cron: On` while active).
 
 Screen:
-- `Expression`: the cron expression. The screen checks it as you type and previews the next departures.
+- `Expression`: the cron expression, or several separated by `;`. The screen checks it as you type and previews the
+  next departures.
+- Pasting a list with one expression per line (as in a crontab) puts `; ` between them.
 - `Time zone`: blank for the server's zone, or eg `Europe/London`, `America/New_York`, `UTC`, `+08:00`.
 - `Clock`: `Real world` (wall-clock time in that zone; sets the depot to MTR's real-time mode) or `Minecraft`
   (Minecraft time of day; the day, month and weekday fields are ignored).
@@ -609,15 +789,22 @@ Syntax:
 - Month names `JAN`-`DEC`, weekday names `SUN`-`SAT`; weekday `0` and `7` are both Sunday; `?` = `*` in the day fields.
 - Macros: `@yearly`/`@annually`, `@monthly`, `@weekly`, `@daily`/`@midnight`, `@hourly`.
 - As in standard cron, if both day-of-month and day-of-week are restricted, a day matches if either matches.
+- Six fields: the first is the second (0-59). Five fields depart at second 0.
+- `;` separates expressions; each is checked on its own (its own day fields), and a time two expressions share
+  departs once.
+- At most 8640 departures a day (one every 10 seconds).
 
 Examples:
 - `*/30 5-23 * * 1-5` every 30 minutes from 05:00 to 23:30, Monday to Friday
 - `0,15,30,45 * * * *` every quarter hour
 - `0 0 25 12 *` midnight on Christmas Day
 - `*/10 7-9 * * MON-FRI` every 10 minutes in the weekday morning peak
+- `30 */20 6-22 * * *` every 20 minutes at half past the minute (06:00:30, 06:20:30, ...)
+- `*/10 7-9 * * 1-5; */30 10-22 * * 1-5; 0 8-20 * * 6,0` a weekday peak, the weekday off-peak and an hourly weekend
+- `49 6 * * 1-5; 52 10 * * 1-5; 45 16 * * 1-5; 51 18 * * 1-5` four weekday trains at 06:49, 10:52, 16:45 and 18:51
 
 How it works:
-- MTR repeats one list of departures every day. MAGIC fills that list from the minute and hour fields; the day, month
+- MTR repeats one list of departures every day. MAGIC fills that list from the second, minute and hour fields of every expression; the day, month
   and weekday fields (and daylight-saving changes) are checked for each departure at dispatch time, so a departure the
   expression does not schedule that day neither spawns a train nor appears on departure boards.
 - Each departure still needs a free train in one of the depot's sidings, exactly as with MTR's own schedules.
@@ -628,6 +815,43 @@ Storage (server side, sent to every client):
 ```json
 {
   "12345": { "cron": "*/30 5-23 * * 1-5", "time_zone": "Europe/Lisbon", "enabled": true }
+}
+```
+
+## Service Hours (Repeat Indefinitely depots)
+
+What it does:
+- Trains of a depot with MTR's `Repeat Indefinitely` loop on their route forever and never go back to the depot.
+  Service hours limit the loop to one or more periods of the day. Outside them, no train leaves the depot, and each
+  train on the loop finishes the lap it is on and then returns to its siding.
+- Example, a peak-hour service Sintra <-> Alverca with the depot in Alverca: `06:30-10:00, 16:30-20:00`. When
+  the morning peak ends, each train finishes its lap and parks in Alverca. The trains leave again at 16:30.
+
+Where:
+- MTR depot screen -> `Service hours`, at the end of the `Repeat Indefinitely` row (shows `Hours: Set` while set).
+
+Screen:
+- One or more periods, separated by commas: `06:30-10:00, 16:30-20:00`. A period can run past midnight
+  (`22:00-02:00`). `24:00` means midnight.
+- Times use the depot's clock: Minecraft time, or real-world time when the depot uses real time (in the time zone
+  of its cron timetable, or the server's).
+- `Loop all day` removes the service hours; `Save` keeps them.
+
+How it works:
+- A lap ends where the depot's way back to the siding starts: normally the last platform of the depot's route
+  list. Put the route that ends next to the depot last (in the example, the Sintra -> Alverca route), so the trains
+  park right after the last stop instead of running empty across the line.
+- A train that is already past that point when the service ends runs one more lap.
+- When service starts again, trains leave on the depot's normal departures, with the normal looping path.
+- Departure boards stop showing trains that will not come. During the return, only the trains still finishing
+  their lap are listed.
+- Ignored for manual sidings, continuous-movement transport (cable cars) and depots without `Repeat Indefinitely`.
+
+Storage (server side, sent to every client):
+- `config/MAGIC/configs/depot_service_hours.json`:
+```json
+{
+  "12345": { "service": ["06:30-10:00", "16:30-20:00"] }
 }
 ```
 
@@ -673,6 +897,8 @@ Screens (right-click with MTR's brush; they cover the whole screen, slightly tra
   *Lights* (level crossings) chooses the bell sound or no sound, and the flash rate. Sneak + right-click a level
   crossing opens its Lights tab directly.
 - A crossing gate: its arm length (4 to 11 blocks) and its bell sound or no sound (silent by default).
+- Bells: 1 to 4, 5 (British alarm), 6 (Portuguese), 7 (Dutch mechanical, the old bell) and 8 (Dutch electronic, the
+  new one).
 
 A level crossing or gate faces the player who places it, in steps of 45°: look diagonally while placing it to turn it
 by 45°, eg for a crossing on a curve. A left gate's arm swings to the left as seen from the road in front of it, a right

@@ -24,4 +24,9 @@ public class RenderCrossingControllerLinks<T extends BlockEntityExtension> exten
     public boolean rendersOutsideBoundingBox2(T blockEntity) {
         return true;
     }
+
+    @Override
+    public int getRenderDistance2() {
+        return MagicBlockEntityRenderDistance.blocks();
+    }
 }

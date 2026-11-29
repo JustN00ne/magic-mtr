@@ -7,12 +7,13 @@ styles look like [OpenRailwayMap](https://openrailwaymap.app) and use the colour
 | Style | Colours rails by |
 |---|---|
 | Infrastructure | `railway` and `usage` (main line, high-speed, branch, subway, tram, ...) |
-| Max speed | `maxspeed`, or the rail's MTR speed limit, on a colour scale from 10 to 380 km/h |
+| Max speed | The rail's MTR speed limit, on a colour scale from 10 to 380 km/h |
 | Electrification | `electrified`, `voltage` and `frequency` |
 | Track gauge | `gauge`, on a colour scale from 63 to 2000 mm |
 
-The properties come from [map.yaml](MAGIC-RAILWAYS.md). Add your own styles to colour rails by any other property,
-including ones you invent there.
+Speeds come from MTR. The other properties come from the files in `config/MAGIC/system/`
+([MAGIC System Data](MAGIC-SYSTEM-DATA.md)), then from [map.yaml](MAGIC-RAILWAYS.md). Add your own styles to colour
+rails by any other property, including ones you invent there.
 
 ## Config file
 
@@ -66,7 +67,7 @@ Each style is a button in the style bar, in the order of the file.
 
 | Key | Meaning |
 |---|---|
-| `when` | Conditions on the rail's properties; all must hold. `property: value` (text ignores upper/lower case), `property: [a, b]` (any of), `property: {min: 1, max: 9}` (number in range; either end optional). Leave `when` out to match every rail |
+| `when` | Conditions on the rail's properties; all must hold. `property: value` (text ignores upper/lower case), `property: [a, b]` (any of), `property: {min: 1, max: 9}` (number in range; either end optional). A list of such condition sets, eg `[{usage: main}, {defined: false}]`, matches when any one of them holds. Leave `when` out to match every rail |
 | `color` | `"#rrggbb"` |
 | `width` | Line width, `1` = normal, `1.5` = half as wide again |
 | `dash` | `[on, off]` for a dashed line, eg `[2, 4]` |
@@ -76,14 +77,14 @@ Each style is a button in the style bar, in the order of the file.
 
 ### Properties every rail has
 
-Besides its `map.yaml` properties:
+Besides its `config/MAGIC/system/` and `map.yaml` properties:
 
 | Property | Meaning |
 |---|---|
 | `mtrSpeed` | The rail's MTR speed limit in km/h |
-| `maxspeed` | `map.yaml`'s `maxspeed`, or `mtrSpeed` when not set |
+| `maxspeed` | `mtrSpeed`; `map.yaml`'s `maxspeed` only where MTR has no speed limit |
 | `onRoute` | `true` when an MTR route runs over the rail (`false` for sidings, depots and spare track) |
-| `defined` | `true` when the rail matches a `map.yaml` entry |
+| `defined` | `true` when the rail matches a section in `config/MAGIC/system/` or a `map.yaml` entry |
 
 ## Adding a style
 

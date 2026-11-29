@@ -7,7 +7,8 @@
 <link href="https://unpkg.com/maplibre-gl@4.1.1/dist/maplibre-gl.css" rel="stylesheet">
 <style>
 /* Layout and look follow openrailwaymap.app: map controls in white boxes, a style bar top right, a legend
-   bottom left. Colours of the rails come from map-style.yaml (see /assets/map-style.js). */
+   bottom left. Colours of the rails come from map-style.yaml (see /assets/map-style.js). The live panel on the left
+   (stations, delays, lines and the details of each) comes from the former Livemap. */
 :root{
   --bg:#f2f2f2;
   --panel:#ffffff;
@@ -25,9 +26,13 @@
   --station-stroke:#5c5c5c;
   --rail-casing:#ffffff;
   --rail-text:#585858;
-  --late:#d63384;
   --ontime:#198754;
+  --late:#e8590c;
+  --verylate:#d6336c;
+  --early:#1c7ed6;
+  --canceled:#868e96;
   --radius:4px;
+  --side-w:380px;
 }
 :root[data-theme="dark"]{
   --bg:#262626;
@@ -46,14 +51,18 @@
   --station-stroke:#cccccc;
   --rail-casing:#333333;
   --rail-text:#cccccc;
-  --late:#e685b5;
   --ontime:#75b798;
+  --late:#ff922b;
+  --verylate:#f06595;
+  --early:#74c0fc;
+  --canceled:#868e96;
 }
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}
 #map{position:absolute;inset:0}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer}
 a{color:inherit}
 
 /* Boxes in the style of MapLibre's control groups */
@@ -63,10 +72,92 @@ a{color:inherit}
 .tbtn svg{flex:none}
 .corner{position:absolute;z-index:3;display:flex;gap:10px;pointer-events:none}
 .corner > *{pointer-events:auto}
-.tl{top:10px;left:10px;flex-direction:column;align-items:flex-start}
 .tr{top:10px;right:10px;align-items:flex-start}
-.bl{bottom:10px;left:10px;flex-direction:column-reverse;align-items:flex-start}
+.bl{bottom:10px;left:10px;flex-direction:column-reverse;align-items:flex-start;transition:left .2s}
+body.side-open .bl{left:calc(var(--side-w) + 20px)}
 .br{bottom:10px;right:10px;flex-direction:column;align-items:flex-end;gap:6px}
+
+/* Search box and live panel (top left) */
+.left{position:absolute;top:10px;left:10px;bottom:10px;width:var(--side-w);z-index:4;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.left > *{pointer-events:auto}
+.searchbox{display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 12px;flex:none}
+.searchbox svg{flex:none;color:var(--text2)}
+.searchbox input{flex:1;min-width:0;height:100%;font-size:15px;outline:none}
+.searchbox input::placeholder{color:var(--text3)}
+.iconbtn{width:32px;height:32px;display:grid;place-items:center;border-radius:var(--radius);color:var(--text2);flex:none}
+.iconbtn:hover{background:var(--panel-hover);color:var(--text)}
+.iconbtn.on{color:var(--accent)}
+#clearSearch{display:none}
+.searchbox.has-text #clearSearch{display:grid}
+.livebit{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text2);font-variant-numeric:tabular-nums;flex:none;padding:0 4px}
+.searchbox.has-text .livebit{display:none}
+.live{width:7px;height:7px;border-radius:50%;background:var(--ontime);animation:pulse 1.6s infinite;display:inline-block}
+.live.off{background:var(--text3);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.side{flex:1;min-height:0;display:none;flex-direction:column;overflow:hidden}
+body.side-open .side,body.has-query .side{display:flex}
+.tabs{display:flex;border-bottom:1px solid var(--border);flex:none}
+.tabs button{flex:1;height:42px;font-size:14px;font-weight:500;color:var(--text2);position:relative}
+.tabs button:hover{color:var(--text);background:var(--panel-hover)}
+.tabs button.on{color:var(--text)}
+.tabs button.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:3px;border-radius:2px;background:var(--accent)}
+#view{display:flex;flex-direction:column;flex:1;min-height:0}
+.content{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.notice{margin:10px 12px 0;padding:8px 10px;border-radius:var(--radius);background:#fff3cd;color:#664d03;font-size:12.5px;line-height:1.4}
+.summary{padding:12px 14px 4px;font-size:13px;color:var(--text2);display:flex;flex-wrap:wrap;gap:6px 14px}
+.legend-inline{display:flex;flex-wrap:wrap;gap:4px 12px;padding:0 14px 8px;font-size:11.5px;color:var(--text3)}
+.legend-inline span{display:inline-flex;align-items:center;gap:5px}
+.empty{padding:16px 14px;color:var(--text3);font-size:13.5px}
+.group-title{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);font-weight:600;padding:12px 14px 4px}
+.row{position:relative;display:flex;flex-direction:column;gap:5px;padding:10px 12px 10px 18px;cursor:pointer;border-bottom:1px solid var(--border)}
+.row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,transparent)}
+.row:hover,.trow:hover{background:var(--panel-hover)}
+.row .ttl{font-size:15px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.row .ttl small{font-weight:500;color:var(--text2);font-size:12.5px;margin-left:6px}
+.code{display:inline-block;font-weight:700;font-size:11px;letter-spacing:.04em;padding:0 5px;margin-right:6px;border-radius:4px;border:1.5px solid currentColor;line-height:15px;vertical-align:1px}
+.meta{display:flex;gap:10px;font-size:12.5px;color:var(--text2);white-space:nowrap;overflow:hidden}
+.meta .pct{font-weight:600}
+.pills{display:flex;gap:5px;flex-wrap:wrap}
+.pill{flex:none;display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:4px;font-size:12px;font-weight:700;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+button.pill:hover{filter:brightness(1.08)}
+.trow{display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;border-bottom:1px solid var(--border)}
+.trow .grow{flex:1;min-width:0}
+.trow .dest{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow .small{font-size:12px;color:var(--text2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delay{font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tm{width:66px;flex:none;line-height:1.15}
+.tm b{font-size:15px;font-variant-numeric:tabular-nums}
+.tm small{display:block;font-size:11px;color:var(--text3);white-space:nowrap}
+.delay.sched{color:var(--text3);font-weight:500}
+.dhead{display:flex;gap:8px;align-items:flex-start;padding:12px 12px 10px 8px;border-bottom:1px solid var(--border);flex:none}
+.dhead .titles{flex:1;min-width:0;padding-top:3px}
+.dhead h2{font-size:19px;font-weight:600;line-height:1.2;word-break:break-word}
+.dhead .sub{font-size:13px;color:var(--text2);margin-top:3px}
+.dhead .pills{margin-top:8px}
+.stats3{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--border);flex:none}
+.stat{padding:9px 12px;min-width:0}
+.stat + .stat{border-left:1px solid var(--border)}
+.stat .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);font-weight:600}
+.stat .v{font-size:15px;font-weight:600;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.stops{list-style:none;padding:4px 14px 14px}
+.stop{display:flex;align-items:center;gap:12px;min-height:32px;font-size:14px;font-weight:500;cursor:pointer}
+.stop .rl{position:relative;width:14px;align-self:stretch;flex:none}
+.stop .rl::before{content:"";position:absolute;left:4px;width:6px;top:0;bottom:0;background:var(--lc)}
+.stop:first-child .rl::before{top:50%}
+.stop:last-child .rl::before{bottom:50%}
+.stop .rl::after{content:"";position:absolute;left:0;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--station-fill);border:2.5px solid var(--station-stroke)}
+.stop.past{color:var(--text3)}
+.stop.past .rl::before,.stop.past .rl::after{opacity:.35}
+.stop.next{font-weight:700}
+.stop.next .rl::after{border-color:var(--lc);box-shadow:0 0 0 3px color-mix(in srgb,var(--lc) 30%,transparent)}
+.stop .tag{margin-left:auto;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--lc)}
+.stop:hover .name{text-decoration:underline}
+.actions{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);flex:none}
+.btn{flex:1;height:34px;border-radius:var(--radius);background:var(--panel-hover);font-size:13px;font-weight:600;border:1px solid var(--border)}
+.btn:hover{filter:brightness(.97)}
+.btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
 
 /* Style bar */
 .stylebar{display:flex;border:1px solid var(--accent);padding:2px;gap:0}
@@ -83,9 +174,13 @@ a{color:inherit}
 .rightcol .box button{width:29px;height:29px;display:grid;place-items:center}
 .rightcol .box button + button{border-top:1px solid var(--border)}
 .rightcol .box button:hover{background:var(--panel-hover)}
+.rightcol .box button.on{color:var(--accent)}
+/* The locate menu sits in a control box but is a dropdown, not a column of buttons. */
+.rightcol .dropdown{display:none;overflow-y:auto;width:270px}
+.rightcol .dropdown.open{display:block}
 
 /* Dropdown (layers) */
-.dropdown{position:absolute;top:56px;right:0;width:250px;padding:8px 0;display:none;z-index:5}
+.dropdown{position:absolute;top:56px;right:0;width:260px;max-height:calc(100vh - 80px);overflow-y:auto;padding:8px 0;display:none;z-index:5}
 .dropdown.open{display:block}
 .dropdown h6{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);padding:8px 14px 4px;font-weight:600}
 .dropdown label,.dropdown .item{display:flex;align-items:center;gap:10px;padding:6px 14px;cursor:pointer;font-size:14px}
@@ -94,7 +189,7 @@ a{color:inherit}
 .dropdown .item.on{font-weight:600}
 .dropdown .item svg{width:18px;height:18px}
 .dropdown hr{border:0;border-top:1px solid var(--border);margin:6px 0}
-.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dropdown select{margin:2px 14px 6px;width:calc(100% - 28px);height:32px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--text);font:inherit;padding:0 6px}
 
 /* Legend */
 .legend{width:300px;max-height:calc(100vh - 80px);display:none;flex-direction:column;overflow:hidden}
@@ -118,9 +213,6 @@ a{color:inherit}
 .stats{display:flex;align-items:center;gap:6px;padding:0 10px;height:29px;font-size:13px;color:var(--text2)}
 .stats b{color:var(--text);font-variant-numeric:tabular-nums}
 .stats .sep{width:1px;height:14px;background:var(--border)}
-.live{width:7px;height:7px;border-radius:50%;background:var(--ontime);animation:pulse 1.6s infinite}
-.live.off{background:var(--text3);animation:none}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
 
 /* Modals */
 .backdrop{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.4);display:none;align-items:flex-start;justify-content:center;padding:28px 16px;overflow-y:auto}
@@ -131,15 +223,6 @@ a{color:inherit}
 .modal-body{padding:16px}
 .close{width:32px;height:32px;display:grid;place-items:center;border-radius:4px;color:var(--text2)}
 .close:hover{background:var(--panel-hover);color:var(--text)}
-.input{width:100%;height:38px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--text);font:inherit}
-.input:focus{outline:2px solid var(--accent);outline-offset:-1px}
-.results{margin-top:12px;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
-.results:empty{display:none}
-.result{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer}
-.result + .result{border-top:1px solid var(--border)}
-.result:hover{background:var(--panel-hover)}
-.result .kind{margin-left:auto;font-size:12px;color:var(--text3)}
-.badge{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 6px;border-radius:4px;font-size:12px;font-weight:700}
 .field{margin-bottom:18px}
 .field > label{display:block;font-weight:500;margin-bottom:6px}
 .field small{display:block;color:var(--text3);font-size:12px;margin-top:4px}
@@ -147,6 +230,8 @@ a{color:inherit}
 .radios{display:flex;gap:16px}
 .radios label{display:flex;align-items:center;gap:6px;font-weight:400;cursor:pointer}
 .radios input{accent-color:var(--accent)}
+.radios{flex-wrap:wrap}
+.cfgselect{width:100%;max-width:320px;height:34px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--text);font:inherit;padding:0 8px}
 code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--panel-hover);padding:1px 4px;border-radius:3px}
 
 /* Popups */
@@ -166,33 +251,104 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(-
 
 .maplibregl-ctrl-attrib{display:none}
 
-@media (max-width:720px){
+/* Map editor */
+.edf{padding:5px 14px}
+.edf label{display:block;font-size:12px;color:var(--text2);margin-bottom:3px}
+.edf input,.edf select{width:100%;height:32px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--text);padding:0 8px;font:inherit}
+.edf input:focus,.edf select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.edf .edradio{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text);margin:4px 0;cursor:pointer}
+.edf .edradio input{width:auto;height:auto;accent-color:var(--accent)}
+.edrow{display:flex;gap:8px}
+.edrow .btn{flex:none;padding:0 12px}
+.edbtns{display:flex;gap:8px;padding:6px 14px 8px;flex-wrap:wrap}
+.pill.edp{background:var(--panel-hover);color:var(--text);border:1px solid var(--border);font-weight:600}
+#edBox{position:absolute;z-index:3;border:2px dashed #d6336c;background:rgba(214,51,108,.08);pointer-events:none;display:none}
+body.editing #map .maplibregl-canvas{cursor:crosshair}
+.head{width:20px;height:20px;image-rendering:pixelated;border-radius:3px;flex:none;vertical-align:middle}
+
+/* "Live lines" style: station markers and labels drawn over the bundled lines */
+#overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;display:none}
+body.live-lines #overlay{display:block}
+.mk{position:absolute;left:0;top:0;will-change:transform}
+.cap{border-radius:999px;background:var(--station-fill);border:3px solid var(--station-stroke);pointer-events:auto;cursor:pointer;box-shadow:0 0 0 2px var(--bg)}
+.hub{border-radius:9px;background:var(--station-fill);border:3px solid var(--station-stroke);pointer-events:auto;cursor:pointer;box-shadow:0 0 0 2px var(--bg)}
+.cap.sel,.hub.sel{border-color:var(--text);box-shadow:0 0 0 2px var(--bg),0 0 0 7px color-mix(in srgb,var(--text) 22%,transparent)}
+.tick{background:var(--tc);border-radius:2px;pointer-events:auto;cursor:pointer}
+.slbl{white-space:nowrap;font-weight:600;color:var(--text);text-shadow:0 0 3px var(--bg),0 0 6px var(--bg),0 0 10px var(--bg);pointer-events:auto;cursor:pointer;line-height:1.1}
+.slbl .s{display:block;font-weight:500;font-size:.68em;margin-top:1px}
+.slbl.big{font-size:18px}
+.slbl.mid{font-size:14.5px}
+.slbl.small{font-size:11.5px;font-weight:500;color:var(--text2);max-width:110px;overflow:hidden;text-overflow:ellipsis}
+.mk.dim{opacity:.15}
+
+/* Pinned train window (click a train): follows the train until closed or the map is clicked elsewhere. */
+.pin-actions{display:flex;gap:6px;margin-top:8px}
+.pin-actions .btn{height:auto;min-height:28px;font-size:12px;padding:4px 8px;line-height:1.2}
+.actions .btn{height:auto;min-height:34px;padding:4px 6px;line-height:1.2}
+.copybtn{display:inline-flex;align-items:center;gap:5px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:8px 14px;border-radius:6px;background:var(--text);color:var(--panel);font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+
+/* Bottom sheet bar (phones only): a handle and a close button. */
+.sheetbar{display:none}
+
+@media (max-width:760px){
+  :root{--side-w:calc(100vw - 20px);--sheet-h:40vh}
+  .left{bottom:auto}
+  .side{position:fixed;left:0;right:0;bottom:0;height:var(--sheet-h);border-radius:12px 12px 0 0}
+  .sheetbar{display:flex;align-items:center;justify-content:center;position:relative;height:22px;flex:none;cursor:pointer;touch-action:none}
+  .sheetbar::before{content:"";width:40px;height:4px;border-radius:2px;background:var(--text3)}
+  .sheetbar .close{position:absolute;right:4px;top:-2px;width:28px;height:26px}
+  body.side-open .bl{left:10px}
+  .bl{display:none}
   .stylebar button{width:38px;height:36px}
-  .tr{left:auto;max-width:calc(100% - 140px);overflow-x:auto}
-  .legend{width:calc(100vw - 20px)}
+  .tr{top:64px}
+  .rightcol{top:118px}
   .attrib{display:none}
+  /* Stats and scale go bottom left, clear of the buttons on the right. */
+  .br{left:10px;right:auto;align-items:flex-start;bottom:calc(var(--sheet-h) + 10px);max-width:calc(100vw - 70px)}
+  .stats{flex-wrap:wrap;height:auto;min-height:29px;padding:4px 10px;font-size:12px}
+  body:not(.side-open):not(.has-query) .br{bottom:10px}
+  .maplibregl-popup-content{min-width:0}
+}
+/* Phones and tablets zoom with two fingers: the +/- buttons only take room there. */
+@media (max-width:760px) and (pointer:coarse){
+  #zoomIn,#zoomOut{display:none}
+  .rightcol .box button + button{border-top:0}
 }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div id="overlay"></div>
+<div id="edBox"></div>
 <div class="warn" id="warn"></div>
 
-<div class="corner tl">
-  <button class="box tbtn" id="searchBtn" title="Search stations, lines and railways">
+<div class="left">
+  <div class="box searchbox" id="searchBox">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
-    Search
-  </button>
-  <a class="box tbtn" href="/livemap" title="Live trains, delays and stops" style="text-decoration:none">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M9 21l-2-4M15 21l2-4"/></svg>
-    Livemap
-  </a>
+    <input id="search" type="search" autocomplete="off" data-i18n-placeholder="searchMap">
+    <button class="iconbtn" id="clearSearch" data-i18n-title="close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <span class="livebit" id="liveBit"><i class="live off" id="liveDot"></i><span id="clock">--:--</span></span>
+    <button class="iconbtn" id="panelBtn" data-i18n-title="panel" aria-pressed="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+  </div>
+  <aside class="box side" id="side">
+    <div class="sheetbar" id="sheetBar"><button class="close" id="sheetClose" data-i18n-title="close">✕</button></div>
+    <div class="tabs" id="tabs" role="tablist">
+      <button data-tab="stations" data-i18n="tabStations" role="tab">Stations</button>
+      <button data-tab="delays" data-i18n="tabDelays" role="tab">Delays</button>
+      <button data-tab="routes" data-i18n="tabRoutes" role="tab">Lines</button>
+    </div>
+    <div id="view"></div>
+  </aside>
 </div>
 
 <div class="corner tr">
-  <div class="box stylebar" id="stylebar" role="toolbar" aria-label="Map style"></div>
+  <div class="box stylebar" id="stylebar" role="toolbar" data-i18n-title="mapStyle"></div>
   <div style="position:relative">
-    <button class="box sq" id="layersBtn" title="Map style and layers" aria-label="Map style and layers">
+    <button class="box sq" id="layersBtn" data-i18n-title="layers">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
     </button>
     <div class="box dropdown" id="layersMenu"></div>
@@ -201,104 +357,148 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(-
 
 <div class="rightcol">
   <div class="box">
-    <button id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-    <button id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-    <button id="north" title="Reset north" aria-label="Reset north"><svg id="northIcon" width="16" height="16" viewBox="0 0 24 24"><path d="M12 2 7 12h10z" fill="currentColor"/><path d="M12 22l5-10H7z" fill="currentColor" opacity=".35"/></svg></button>
+    <button id="zoomIn" data-i18n-title="zoomIn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zoomOut" data-i18n-title="zoomOut"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+    <button id="north" data-i18n-title="north"><svg id="northIcon" width="16" height="16" viewBox="0 0 24 24"><path d="M12 2 7 12h10z" fill="currentColor"/><path d="M12 22l5-10H7z" fill="currentColor" opacity=".35"/></svg></button>
+  </div>
+  <div class="box" style="position:relative;overflow:visible">
+    <div class="box dropdown" id="locateMenu" style="top:0;right:39px"></div>
+    <button id="fitBtn" data-i18n-title="locate"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg></button>
   </div>
   <div class="box">
-    <button id="fitBtn" title="Show the whole network" aria-label="Show the whole network"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg></button>
+    <button id="editBtn" data-i18n-title="edTitle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button>
   </div>
   <div class="box">
-    <button id="configBtn" title="Map configuration" aria-label="Map configuration"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+    <button id="configBtn" data-i18n-title="mapConfig"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
 </div>
 
 <div class="corner bl">
-  <button class="box tbtn" id="legendBtn" title="Legend">
+  <button class="box tbtn" id="legendBtn">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V15"/><circle cx="12" cy="19" r=".6" fill="currentColor"/></svg>
-    Legend
+    <span data-i18n="legend">Legend</span>
   </button>
   <div class="box legend" id="legend"></div>
 </div>
 
 <div class="corner br">
-  <div class="box stats" title="Trains running now">
-    <span class="live off" id="liveDot"></span>
-    <b id="sTrains">0</b> trains <span class="sep"></span> <b id="sLines">0</b> lines <span class="sep"></span> <b id="sDelayed">0</b> delayed
+  <div class="box stats">
+    <b id="sTrains">0 trains</b> <span class="sep"></span> <b id="sLines">0 lines</b> <span class="sep"></span> <b id="sDelayed">0 delayed</b>
   </div>
   <div class="scale" id="scale">100 m</div>
-  <div class="box attrib">MAGIC · Minecraft Transit Railway · map style after the <a href="https://openrailwaymap.app" target="_blank" rel="noopener">OpenRailwayMap</a> map key</div>
+  <div class="box attrib">MAGIC · Minecraft Transit Railway · <span data-i18n="attribStyle">map style after the</span> <a href="https://openrailwaymap.app" target="_blank" rel="noopener">OpenRailwayMap</a> <span data-i18n="attribKey">map key</span></div>
 </div>
 
-<div class="backdrop" id="searchModal" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
-  <div class="modal">
-    <div class="modal-head"><h5 id="searchTitle">Search</h5><button class="close" data-close aria-label="Close">✕</button></div>
-    <div class="modal-body">
-      <input class="input" id="searchInput" type="search" placeholder="Station, line or railway name" autocomplete="off">
-      <div class="results" id="searchResults"></div>
-    </div>
-  </div>
-</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <div class="backdrop" id="configModal" role="dialog" aria-modal="true" aria-labelledby="configTitle">
   <div class="modal">
-    <div class="modal-head"><h5 id="configTitle">Map configuration</h5><button class="close" data-close aria-label="Close">✕</button></div>
+    <div class="modal-head"><h5 id="configTitle" data-i18n="mapConfig">Map configuration</h5><button class="close" data-close data-i18n-title="close">✕</button></div>
     <div class="modal-body">
       <div class="field">
-        <label for="bgSaturation">Background map saturation</label>
+        <label for="bgSaturation" data-i18n="bgSat">Background map saturation</label>
         <input type="range" id="bgSaturation" min="0" max="1" step="0.05">
-        <small>The smallest value makes the world map grey, the largest shows Minecraft's colours.</small>
+        <small data-i18n="bgSatHint"></small>
       </div>
       <div class="field">
-        <label for="bgOpacity">Background map opacity</label>
+        <label for="bgOpacity" data-i18n="bgOpacity">Background map opacity</label>
         <input type="range" id="bgOpacity" min="0" max="1" step="0.05">
-        <small>How strongly the world map shows under the railways.</small>
+        <small data-i18n="bgOpacityHint"></small>
       </div>
       <div class="field">
-        <label>Theme</label>
+        <label data-i18n="appearance">Theme</label>
         <div class="radios">
-          <label><input type="radio" name="theme" value="system"> System</label>
-          <label><input type="radio" name="theme" value="light"> Light</label>
-          <label><input type="radio" name="theme" value="dark"> Dark</label>
+          <label><input type="radio" name="theme" value="system"> <span data-i18n="themeSystem">System</span></label>
+          <label><input type="radio" name="theme" value="light"> <span data-i18n="themeLight">Light</span></label>
+          <label><input type="radio" name="theme" value="dark"> <span data-i18n="themeDark">Dark</span></label>
         </div>
       </div>
       <div class="field">
-        <button class="box tbtn" id="resetConfig" style="font-size:14px">Use the server's settings</button>
-        <small>These settings are saved in this browser only. The server's defaults, and all colours and styles, are in <code>config/MAGIC/config/map-style.yaml</code>.</small>
+        <label for="langSelect" data-i18n="language">Language</label>
+        <select id="langSelect" class="cfgselect"></select>
+      </div>
+      <div class="field">
+        <button class="box tbtn" id="resetConfig" style="font-size:14px" data-i18n="useServer">Use the server's settings</button>
+        <small data-i18n="configHint"></small>
       </div>
     </div>
   </div>
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.1.1/dist/maplibre-gl.js"></script>
+<script src="/assets/map-core.js"></script>
 <script src="/assets/map-style.js"></script>
+<script src="/assets/map-i18n.js"></script>
 <script>
 (function(){
 'use strict';
 
-var BPD = 64; /* blocks per degree; z grows south */
-var REFRESH_MS = 15000;
-var MS = window.MagicMapStyle;
+var META_MS = 15000;         /* version of the rails, stations, routes */
+var LINES_MS = 30000;        /* lines and their stops (live panel) */
+var CONFIG_MS = 30000;       /* map-style.yaml, map.yaml, system data, rails on each route */
+var VEHICLE_POLL_MS = 1000;  /* train snapshots; trains move along the track in between */
+var VEHICLE_FRAME_MS = 50;
+var MAX_RAIL_TILES = 400;    /* rail tiles kept in memory */
+var MAX_TILE_REQUESTS = 6;
+var MS = window.MagicMapStyle, MC = window.MagicMapCore, I = window.MagicMapI18n, Z = MC.Z, HALF = MC.WORLD / 2;
 
 var CAT_COLORS = {train_normal:'#6366f1',train_metro:'#3b82f6',train_sbahn:'#818cf8',train_regional:'#14b8a6',train_intercity:'#eab308',train_high_speed:'#06b6d4',train_light_rail:'#a78bfa',train_tram:'#c084fc',train_bus:'#22c55e',train_trolleybus:'#fb923c',train_freight:'#f43f5e'};
-var CAT_LABELS = {train_normal:'Passenger',train_metro:'Metro',train_sbahn:'Commuter',train_regional:'Regional',train_intercity:'Intercity',train_high_speed:'High speed',train_light_rail:'Light rail',train_tram:'Tram',train_bus:'Bus',train_trolleybus:'Trolleybus',train_freight:'Freight'};
+
+var params = new URLSearchParams(location.search);
+var dimension = params.get('dimension');
+function api(path){ return dimension ? path + (path.indexOf('?') < 0 ? '?' : '&') + 'dimension=' + encodeURIComponent(dimension) : path; }
 
 var map, styleCfg = { styles: [] }, currentStyle = null;
-var rails = [], stations = [], vehicles = [], routes = {}, lines = [];
-var railwayDefs = [], defsByRail = {}, railRoutes = {};
+var meta = null, routes = {}, vehicles = [], noticeKey = null;
+var railwayDefs = [], railRoutes = {}, systemData = null;
+var trains = new MC.Trains(), lastVehicleTime = null, lastVehicleFrame = 0;
 var hiddenLegend = {}, hiddenCats = {};
-var overlays = { trains: true, stations: true, labels: true, world: true };
+var overlays = { trains: true, stations: true, labels: true, world: true, players: true };
 var fitted = false, legendOpen = false;
 
 /* ── small helpers ── */
-function ll(x, z){ return [x / BPD, -z / BPD]; }
+/* Block x/z to map coordinates: linear in blocks, see map-core.js. */
+function ll(x, z){ return MC.ll(x, z); }
 function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function clean(s){ return String(s == null ? '' : s).split('|')[0].trim(); }
+/* MTR keeps translations as "Name|名字": the first part is the main name, the second is shown smaller. */
+function nameParts(s){
+  var p = String(s == null ? '' : s).split('|').map(function(x){ return x.trim(); }).filter(Boolean);
+  return { main: p[0] || '', sub: p[1] || '' };
+}
+function clean(s){ return nameParts(s).main; }
 function hex(c){ return '#' + ((Number(c) >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0'); }
+function channels(c){ c = Number(c) & 0xFFFFFF; return [(c >> 16) & 255, (c >> 8) & 255, c & 255]; }
+function mixHex(c, target, k){ var a = channels(c), b = channels(target); return '#' + a.map(function(v, i){ return Math.round(v + (b[i] - v) * k).toString(16).padStart(2, '0'); }).join(''); }
+function lum(c){ var a = channels(c); return (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) / 255; }
+function pillStyle(c){ return 'background:' + hex(c) + ';color:' + (lum(c) > 0.55 ? mixHex(c, 0, 0.7) : '#ffffff'); }
+/* Route ids come as hex from some endpoints and padded hex from others: compare them in one form. */
+function nid(id){ return String(id == null ? '' : id).toLowerCase().replace(/^0+(?=.)/, ''); }
 function load(k){ try { return localStorage.getItem('magic.map.' + k); } catch (e) { return null; } }
 function save(k, v){ try { if (v == null) localStorage.removeItem('magic.map.' + k); else localStorage.setItem('magic.map.' + k, v); } catch (e) {} }
 function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function dist(ax, az, bx, bz){ var dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
+function fc(features){ return { type: 'FeatureCollection', features: features }; }
 function getRouteType(r){ if (!r) return 'train_normal'; if (r.jmeType && CAT_COLORS[r.jmeType]) return r.jmeType; if (r.type && CAT_COLORS[r.type]) return r.type; return 'train_normal'; }
+function kmh(speed){ return Math.round(Math.abs(speed || 0) * 3600); }
+var $ = function(id){ return document.getElementById(id); };
+function isMobile(){ return innerWidth <= 760; }
+
+/* ── language ── */
+var T = new I.Texts(I.detect(load('lang')));
+function tx(k, v){ return T.tx(k, v); }
+function tn(k, n){ return T.tn(k, n); }
+function applyStaticTexts(){
+  document.documentElement.lang = T.lang;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function(el){ el.textContent = tx(el.getAttribute('data-i18n')); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-title]'), function(el){ el.title = tx(el.getAttribute('data-i18n-title')); el.setAttribute('aria-label', el.title); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-placeholder]'), function(el){ el.placeholder = tx(el.getAttribute('data-i18n-placeholder')); });
+}
+function setLang(code){
+  T = new I.Texts(code); save('lang', code);
+  if (isLive()) currentStyle = liveStyle();
+  applyStaticTexts(); renderStyleBar(); renderLayersMenu(); renderLegend(); renderView(); updateStats(); setLive(liveOk);
+  renderLangSelect(); renderPin(); if (isLive()) rebuildStationMarkers();
+}
 
 /* ── viewer settings (fall back to map-style.yaml) ── */
 function setting(name){
@@ -309,8 +509,9 @@ function setting(name){
   if (name === 'bgOpacity') return bg.opacity != null ? Number(bg.opacity) : 0.55;
   if (name === 'bgSaturation') return bg.saturation != null ? Number(bg.saturation) : 0;
 }
+function isDark(){ return MS.prefersDark(setting('theme')); }
 function applyTheme(){
-  document.documentElement.setAttribute('data-theme', MS.prefersDark(setting('theme')) ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', isDark() ? 'dark' : 'light');
   if (!map || !map.getLayer('bg')) return;
   map.setPaintProperty('bg', 'background-color', cssVar('--bg'));
   map.setPaintProperty('world', 'raster-opacity', setting('bgOpacity'));
@@ -319,40 +520,68 @@ function applyTheme(){
   map.setPaintProperty('station-dot', 'circle-stroke-color', cssVar('--station-stroke'));
   map.setPaintProperty('station-label', 'text-color', cssVar('--station-text'));
   map.setPaintProperty('station-label', 'text-halo-color', cssVar('--station-halo'));
+  map.setPaintProperty('vehicle-label', 'text-color', cssVar('--text'));
+  map.setPaintProperty('vehicle-label', 'text-halo-color', cssVar('--panel'));
+  map.setPaintProperty('player-label', 'text-color', cssVar('--text'));
+  map.setPaintProperty('player-label', 'text-halo-color', cssVar('--panel'));
+  addLabelBox();
   if (currentStyle) drawStyle();
+  drawVehicles();
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
+/* ── clock ── */
+function tick(){ var d = new Date(); $('clock').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+tick(); setInterval(tick, 5000);
+
 /* ── map ── */
-map = new maplibregl.Map({
+map = new maplibregl.Map(MC.mapOptions({
   container: 'map',
-  center: [0, 0],
-  zoom: 3,
-  maxZoom: 11,
-  attributionControl: false,
+  /* Labels change every frame (train speeds); MapLibre's fade-in made them blink at each change. */
+  fadeDuration: 0,
   style: { version: 8, glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf', sources: {},
     layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f2f2f2' } }] }
-});
+}));
 
 map.on('load', function(){
-  map.addSource('world', { type: 'raster', tiles: [location.origin + '/api/tiles/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 8 });
-  map.addLayer({ id: 'world', type: 'raster', source: 'world', paint: { 'raster-opacity': 0.55, 'raster-saturation': -1 } });
-  map.addSource('rails', { type: 'geojson', data: fc([]) });
+  MC.addWorldLayer(map, 'world', { 'raster-opacity': 0.55, 'raster-saturation': -1, 'raster-resampling': 'nearest' }, null, api);
+  map.addSource('rails', { type: 'geojson', data: fc([]), buffer: 32, tolerance: 0.2 });
   map.addSource('stations', { type: 'geojson', data: fc([]) });
+  map.addSource('station-areas', { type: 'geojson', data: fc([]) });
   map.addSource('vehicles', { type: 'geojson', data: fc([]) });
+  map.addSource('net', { type: 'geojson', data: fc([]) });
 
-  map.addLayer({ id: 'station-area', type: 'fill', source: 'stations', filter: ['==', ['geometry-type'], 'Polygon'],
+  /* "Live lines": each line in its colour, side by side where lines share track. */
+  map.addLayer({ id: 'net-line', type: 'line', source: 'net', layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
+    paint: { 'line-color': ['get', 'mc'], 'line-opacity': ['get', 'op'],
+      'line-width': zoomExpr(function(sp, w){ return w; }),
+      'line-offset': zoomExpr(function(sp){ return ['*', ['get', 'k'], sp]; }) } });
+
+  /* The rails of the line open in the panel, drawn over the others in the line's colour. */
+  map.addLayer({ id: 'focus-line', type: 'line', source: 'rails', filter: ['boolean', false],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#000', 'line-width': ['interpolate', ['linear'], ['zoom'], Z(2), 3, Z(5), 5, Z(9), 9] } });
+  map.addLayer({ id: 'station-area', type: 'fill', source: 'station-areas',
     paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.12 } });
-  map.addLayer({ id: 'station-dot', type: 'circle', source: 'stations', filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 8, 6], 'circle-color': '#fff', 'circle-stroke-color': '#5c5c5c', 'circle-stroke-width': 2 } });
-  map.addLayer({ id: 'station-label', type: 'symbol', source: 'stations', minzoom: 3.5, filter: ['==', ['geometry-type'], 'Point'],
-    layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 9, 14],
-      'text-variable-anchor': ['top', 'bottom', 'right', 'left'], 'text-radial-offset': 0.9, 'text-optional': true },
-    paint: { 'text-color': '#0000ff', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } });
+  map.addLayer({ id: 'station-dot', type: 'circle', source: 'stations',
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], Z(3), 3, Z(8), 6], 'circle-color': '#fff', 'circle-stroke-color': '#5c5c5c', 'circle-stroke-width': 2,
+      'circle-opacity': ['case', ['get', 'dim'], 0.25, 1], 'circle-stroke-opacity': ['case', ['get', 'dim'], 0.25, 1] } });
+  /* Labels of stations and trains sit on a small box in the panel colour, so rails never run through the text. */
+  addLabelBox();
+  /* Zoomed out (below CODE_ZOOM) stations with a code show only their code, and the others no label (drawStations). */
+  map.addLayer({ id: 'station-label', type: 'symbol', source: 'stations', minzoom: Z(3.5),
+    layout: { 'text-field': ['step', ['zoom'], ['get', 'short'], CODE_ZOOM, ['get', 'name']], 'text-font': ['Open Sans Semibold'], 'text-size': ['interpolate', ['linear'], ['zoom'], Z(4), 11, Z(9), 14],
+      'text-variable-anchor': ['top', 'bottom', 'right', 'left'], 'text-radial-offset': 1.1, 'text-optional': true, 'symbol-sort-key': ['-', 0, ['get', 'lines']],
+      'icon-image': 'label-box', 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 4, 1, 4] },
+    paint: { 'text-color': '#0000ff', 'text-halo-color': '#fff', 'text-halo-width': 0, 'text-opacity': ['case', ['get', 'dim'], 0.3, 1], 'icon-opacity': ['case', ['get', 'dim'], 0.3, 0.92] } });
 
+  /* Trains: line colour, a ring in the colour of their punctuality, the line's number next to them. */
+  map.addLayer({ id: 'vehicle-sel', type: 'circle', source: 'vehicles', filter: ['==', ['get', 'sel'], true],
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], Z(3), 10, Z(9), 15], 'circle-color': ['get', 'color'], 'circle-opacity': 0.3 } });
   map.addLayer({ id: 'vehicle-dot', type: 'circle', source: 'vehicles',
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 4, 9, 7], 'circle-color': ['get', 'color'],
-      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-opacity': ['case', ['get', 'canceled'], 0.45, 1] } });
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], Z(3), 4, Z(9), 7], 'circle-color': ['get', 'color'],
+      'circle-stroke-color': ['get', 'ring'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], Z(3), 2, Z(9), 3],
+      'circle-opacity': ['case', ['get', 'dim'], 0.2, ['get', 'canceled'], 0.45, 1], 'circle-stroke-opacity': ['case', ['get', 'dim'], 0.2, 1] } });
 
   var arrow = document.createElement('canvas');
   arrow.width = arrow.height = 24;
@@ -361,58 +590,663 @@ map.on('load', function(){
   cx.beginPath(); cx.moveTo(12, 3); cx.lineTo(18, 15); cx.lineTo(12, 12); cx.lineTo(6, 15); cx.closePath(); cx.fill();
   /* MapLibre 4 needs ImageData here; a canvas element throws "mismatched image size". */
   map.addImage('arrow', cx.getImageData(0, 0, 24, 24));
-  map.addLayer({ id: 'vehicle-arrow', type: 'symbol', source: 'vehicles', filter: ['>=', ['get', 'bearing'], 0],
+  map.addLayer({ id: 'vehicle-arrow', type: 'symbol', source: 'vehicles', filter: ['all', ['>=', ['get', 'bearing'], 0], ['!', ['get', 'dim']]],
     layout: { 'icon-image': 'arrow', 'icon-size': 0.45, 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  map.addLayer({ id: 'vehicle-label', type: 'symbol', source: 'vehicles', minzoom: Z(4.5), filter: ['all', ['!=', ['get', 'label'], ''], ['!', ['get', 'dim']]],
+    layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-anchor': 'left', 'text-offset': [1.2, 0],
+      'text-allow-overlap': false, 'icon-allow-overlap': false, 'text-optional': false,
+      'icon-image': 'label-box', 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 4, 1, 4] },
+    paint: { 'text-color': '#212529', 'text-halo-color': '#ffffff', 'text-halo-width': 0, 'icon-opacity': 0.92 } });
+
+  /* Map editor: the selected rails and area. */
+  map.addSource('edit', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'edit-area', type: 'fill', source: 'edit', filter: ['==', ['get', 'kind'], 'area'], paint: { 'fill-color': '#d6336c', 'fill-opacity': 0.08 } });
+  map.addLayer({ id: 'edit-area-line', type: 'line', source: 'edit', filter: ['==', ['get', 'kind'], 'area'], paint: { 'line-color': '#d6336c', 'line-width': 2, 'line-dasharray': [2, 2] } });
+  map.addLayer({ id: 'edit-sel', type: 'line', source: 'edit', filter: ['==', ['get', 'kind'], 'rail'], layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#d6336c', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], Z(2), 4, Z(5), 6, Z(9), 10] } });
+
+  /* Players: their head (from the server, see PlayerHeads.java) with their name; a ring when selected. */
+  map.addSource('players', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'player-dot', type: 'circle', source: 'players', filter: ['==', ['get', 'sel'], true],
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], Z(3), 12, Z(9), 17], 'circle-color': '#198754', 'circle-opacity': 0.35 } });
+  map.addLayer({ id: 'player-head', type: 'symbol', source: 'players',
+    layout: { 'icon-image': ['concat', 'head-', ['get', 'uuid']], 'icon-size': ['interpolate', ['linear'], ['zoom'], Z(3), 0.5, Z(9), 0.75],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  /* Heads load when MapLibre first needs them; a blank placeholder stops it asking again meanwhile. */
+  var headsLoading = {};
+  map.on('styleimagemissing', function(e){
+    if (!/^head-/.test(e.id) || headsLoading[e.id]) return;
+    headsLoading[e.id] = true;
+    map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+    map.loadImage(api('/api/players/' + encodeURIComponent(e.id.slice(5)) + '/head.png')).then(function(res){
+      if (map.hasImage(e.id)) map.removeImage(e.id);
+      map.addImage(e.id, res.data);
+    }).catch(function(){});
+  });
+  map.addLayer({ id: 'player-label', type: 'symbol', source: 'players', minzoom: Z(3),
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-anchor': 'bottom', 'text-offset': [0, -0.9],
+      'text-allow-overlap': false, 'text-optional': true, 'symbol-sort-key': ['case', ['get', 'sel'], 0, 1] },
+    paint: { 'text-color': '#212529', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 } });
 
   bindMapEvents();
   applyTheme();
-  refresh();
-  setInterval(refresh, REFRESH_MS);
+  refreshConfig(); setInterval(refreshConfig, CONFIG_MS);
+  refreshMeta(); setInterval(refreshMeta, META_MS);
+  loadLines(); setInterval(loadLines, LINES_MS);
+  pollVehicles(); setInterval(pollVehicles, VEHICLE_POLL_MS);
+  pollPlayers(); setInterval(pollPlayers, PLAYER_POLL_MS);
+  requestAnimationFrame(animateVehicles);
+  map.on('moveend', updateRailTiles);
+  var lastMoveCheck = 0;
+  map.on('move', function(){ var n = performance.now(); if (n - lastMoveCheck > 300) { lastMoveCheck = n; updateRailTiles(); } });
 });
 
-function fc(features){ return { type: 'FeatureCollection', features: features }; }
+/* The box behind station and train labels: a rounded rectangle in the panel colour, stretched to fit the text. */
+function addLabelBox(){
+  var s = 16, r = 4, c = document.createElement('canvas');
+  c.width = c.height = s;
+  var g = c.getContext('2d');
+  g.beginPath();
+  g.moveTo(r + 0.5, 0.5); g.lineTo(s - r - 0.5, 0.5); g.quadraticCurveTo(s - 0.5, 0.5, s - 0.5, r + 0.5);
+  g.lineTo(s - 0.5, s - r - 0.5); g.quadraticCurveTo(s - 0.5, s - 0.5, s - r - 0.5, s - 0.5);
+  g.lineTo(r + 0.5, s - 0.5); g.quadraticCurveTo(0.5, s - 0.5, 0.5, s - r - 0.5);
+  g.lineTo(0.5, r + 0.5); g.quadraticCurveTo(0.5, 0.5, r + 0.5, 0.5); g.closePath();
+  g.fillStyle = cssVar('--panel') || '#ffffff'; g.fill();
+  g.strokeStyle = isDark() ? 'rgba(255,255,255,.25)' : 'rgba(0,0,0,.2)'; g.lineWidth = 1; g.stroke();
+  var img = g.getImageData(0, 0, s, s);
+  if (map.hasImage('label-box')) map.updateImage('label-box', img);
+  else map.addImage('label-box', img, { pixelRatio: 1, stretchX: [[5, 11]], stretchY: [[5, 11]], content: [4, 3, 12, 13] });
+}
+
+/* ── rails, loaded by tile (see RailTileIndex.java) ──
+   Only the tiles on screen are fetched, at the detail of the current zoom: far out the rails are snapped to a coarse
+   grid and simplified, close in every curve point is kept. Tiles stay cached until the rails change (version). */
+var RT = { cache: {}, order: [], pending: {}, inflight: 0, queue: [], wanted: [], tz: -1 };
+var railById = {}, known = {}, defsByRail = {}, sysByRail = {};
+
+function railTileZoom(){ return Math.max(0, Math.min((meta && meta.fullDetailZoom) || 17, Math.floor(map.getZoom()) - 1)); }
+function tileKey(z, x, y){ return z + '/' + x + '/' + y; }
+function visibleTiles(tz){
+  var b = map.getBounds(), corners = [b.getNorthWest(), b.getNorthEast(), b.getSouthWest(), b.getSouthEast()].map(MC.toBlock);
+  var span = Math.pow(2, 26 - tz), n = Math.pow(2, tz), x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  corners.forEach(function(c){ x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); z0 = Math.min(z0, c.z); z1 = Math.max(z1, c.z); });
+  /* Only where there are rails at all. */
+  if (meta && meta.bounds) { x0 = Math.max(x0, meta.bounds[0]); z0 = Math.max(z0, meta.bounds[1]); x1 = Math.min(x1, meta.bounds[2]); z1 = Math.min(z1, meta.bounds[3]); }
+  if (!(x0 <= x1 && z0 <= z1)) return [];
+  var tx0 = Math.max(0, Math.floor((x0 + HALF) / span)), tx1 = Math.min(n - 1, Math.floor((x1 + HALF) / span));
+  var ty0 = Math.max(0, Math.floor((z0 + HALF) / span)), ty1 = Math.min(n - 1, Math.floor((z1 + HALF) / span));
+  var out = [];
+  for (var x = tx0; x <= tx1; x++) for (var y = ty0; y <= ty1; y++) out.push({ z: tz, x: x, y: y, key: tileKey(tz, x, y) });
+  return out.slice(0, 64);
+}
+function updateRailTiles(){
+  if (isLive()) return;
+  if (!map || !meta || !meta.railCount) { if (map && map.getSource('rails') && meta && !meta.railCount) map.getSource('rails').setData(fc([])); return; }
+  var tz = railTileZoom(), tiles = visibleTiles(tz);
+  RT.tz = tz; RT.wanted = tiles;
+  RT.queue = tiles.filter(function(t){ var c = RT.cache[t.key]; return (!c || c.v !== meta.version) && !RT.pending[t.key]; });
+  pumpTiles();
+  scheduleRailDraw();
+}
+function pumpTiles(){
+  while (RT.inflight < MAX_TILE_REQUESTS && RT.queue.length) {
+    var t = RT.queue.shift(), version = meta.version;
+    RT.pending[t.key] = true; RT.inflight++;
+    (function(t, version){
+      MS.fetchJson(api('/api/rail-tiles/' + t.key + '.json?v=' + encodeURIComponent(version))).then(function(data){
+        storeTile(t.key, data);
+      }).catch(function(){}).then(function(){
+        delete RT.pending[t.key]; RT.inflight--;
+        pumpTiles();
+      });
+    })(t, version);
+  }
+}
+function storeTile(key, data){
+  var c = data.c || 0;
+  var rails = (data.rails || []).map(function(r){
+    var pts = [], p = r.p || [];
+    for (var i = 0; i + 1 < p.length; i += 2) pts.push({ x: p[i], z: p[i + 1] });
+    var rail = { id: r.id, speedLimit1: r.s1 || 0, speedLimit2: r.s2 || 0, length: r.l || 0, connectedNodes: r.rt ? [{ routes: r.rt }] : [], curvePoints: pts, c: c };
+    /* map.yaml and system data are matched once per rail, on its most detailed shape seen so far. */
+    if (!railById[r.id] || c < railById[r.id].c) railById[r.id] = rail;
+    return rail;
+  });
+  if (!RT.cache[key]) RT.order.push(key);
+  RT.cache[key] = { v: data.v, c: c, rails: rails };
+  /* Forget the least recently stored tiles, but never one on screen. */
+  var wanted = {};
+  RT.wanted.forEach(function(t){ wanted[t.key] = true; });
+  for (var i = 0; RT.order.length > MAX_RAIL_TILES && i < RT.order.length; ) {
+    if (wanted[RT.order[i]]) { i++; continue; }
+    delete RT.cache[RT.order[i]];
+    RT.order.splice(i, 1);
+  }
+  scheduleRailDraw();
+}
+/* Tiles to draw: the wanted ones; while one loads, the closest coarser tile already here, or else the four finer
+   ones (zooming out), so the rails never blink away. */
+function tilesToDraw(){
+  var out = [];
+  function add(e){ if (e && out.indexOf(e) < 0) out.push(e); }
+  RT.wanted.forEach(function(t){
+    var e = RT.cache[t.key];
+    for (var d = 1; !e && d <= 6 && t.z - d >= 0; d++) e = RT.cache[tileKey(t.z - d, t.x >> d, t.y >> d)];
+    if (e) { add(e); return; }
+    for (var j = 0; j < 4; j++) add(RT.cache[tileKey(t.z + 1, t.x * 2 + (j & 1), t.y * 2 + (j >> 1))]);
+  });
+  return out;
+}
+var railDrawPending = false;
+function scheduleRailDraw(){ if (!railDrawPending) { railDrawPending = true; requestAnimationFrame(function(){ railDrawPending = false; drawRails(); }); } }
+function railsOnScreen(){
+  var list = [], seen = {};
+  tilesToDraw().forEach(function(e){ e.rails.forEach(function(r){ if (!seen[r.id]) { seen[r.id] = true; list.push(r); } }); });
+  return list;
+}
+function matchRails(list){
+  var fresh = list.filter(function(r){ var best = railById[r.id] || r; return known[r.id] == null || best.c < known[r.id]; }).map(function(r){ return railById[r.id] || r; });
+  if (!fresh.length) return;
+  var d = MS.matchDefinitions(fresh, railwayDefs, railRoutes), s = MS.systemValues(fresh, systemData, railRoutes);
+  fresh.forEach(function(r){ defsByRail[r.id] = d[r.id]; sysByRail[r.id] = s[r.id]; known[r.id] = r.c; });
+}
+function resetMatches(){ known = {}; defsByRail = {}; sysByRail = {}; }
+
+function drawRails(){
+  if (!map.getSource('rails') || !currentStyle || isLive()) return;
+  var list = railsOnScreen(), hidden = hiddenLegend;
+  matchRails(list);
+  var data = MS.railFeatures(list, defsByRail, railRoutes, currentStyle, ll, function(rail, props){
+    if (!Object.keys(hidden).length) return true;
+    return !hidden[MS.evaluate(currentStyle, props).key];
+  }, sysByRail);
+  data.features.forEach(function(f){
+    var r = railById[f.properties.id] || {}, ids = (railRoutes[f.properties.id] || []).concat(((r.connectedNodes || [])[0] || {}).routes || []);
+    f.properties.rk = '|' + ids.map(nid).join('|') + '|';
+  });
+  map.getSource('rails').setData(data);
+}
+
+/* ── "Live lines" style (from the former Livemap) ──
+   The routes' own paths, grouped into lines and bundled: where lines share a stretch of track (either direction,
+   either track of a double track) they are drawn next to each other, each at its own offset, and stations sit across
+   the bundle. Trains run on their line's offset. No rail tiles are needed in this style. */
+var LIVE_ID = 'live-lines';
+var MERGE_BLOCKS = 7;         /* track closer than this (and parallel) counts as the same corridor */
+var CELL = 8;
+var LIVE_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20 20 4M4 14 14 4M10 20 20 10"/></svg>';
+var masters = [], grid = {}, netFeatures = [], liveLoaded = false, stationsDirty = true;
+function liveStyle(){ return { id: LIVE_ID, name: tx('liveLines'), live: true }; }
+function allStyles(){ return [liveStyle()].concat(styleCfg.styles || []); }
+function findAnyStyle(id){ return id === LIVE_ID ? liveStyle() : MS.findStyle(styleCfg, id); }
+/* The built-in styles of map-style.yaml show in the viewer's language while the server keeps their English name. */
+var DEFAULT_STYLE_NAMES = { infrastructure: 'Infrastructure', speed: 'Max speed', electrification: 'Electrification', gauge: 'Track gauge' };
+function styleName(s){
+  if (!s) return '';
+  if (s.live) return tx('liveLines');
+  var key = 'style_' + s.id;
+  if (DEFAULT_STYLE_NAMES[s.id] && (!s.name || s.name === DEFAULT_STYLE_NAMES[s.id]) && tx(key) !== key) return tx(key);
+  return s.name || s.id;
+}
+/* Likewise the legend entries of the built-in styles (a label someone changed in map-style.yaml shows as written),
+   including the labels of map-style.yaml files written by MAGIC 1.5.0 and the first 1.5.2 builds. */
+var DEFAULT_LEGEND_KEYS = {
+  'Siding, depot or spare track': 'lg_siding', 'High-speed line': 'lg_hsr', 'Subway': 'lg_subway', 'Light rail': 'lg_lightRail', 'Tram': 'lg_tram',
+  'Monorail': 'lg_monorail', 'Funicular': 'lg_funicular', 'Miniature railway': 'lg_miniature', 'Narrow gauge': 'lg_narrow', 'Main line': 'lg_main',
+  'Branch line': 'lg_branch', 'Industrial line / spur': 'lg_industrial', 'Military': 'lg_military', 'Tourism / heritage': 'lg_tourism', 'Other': 'lg_other',
+  'Unknown': 'lg_unknown', 'Unknown (no map.yaml entry)': 'lg_unknown', 'Line (no map.yaml entry)': 'lg_noData', 'Not electrified': 'lg_notElectrified',
+  'De-electrified': 'lg_deelectrified', 'Electrification under construction': 'lg_elConstruction', 'Electrification proposed': 'lg_elProposed',
+  'Electrified, voltage unknown': 'lg_elUnknownV', 'Above 25 kV ~': 'lg_above25', '15 kV to 25 kV ~': 'lg_15to25', 'Below 15 kV ~': 'lg_below15',
+  '1.5 kV to 3 kV =': 'lg_15to3', '1 kV to 1.5 kV =': 'lg_1to15', '750 V to 1 kV =': 'lg_750to1', 'Below 750 V =': 'lg_below750'
+};
+function legendLabel(label){ var k = DEFAULT_LEGEND_KEYS[label]; return k && tx(k) !== k ? tx(k) : label; }
+/* The line types of the rail data (railway and usage values) in the viewer's language; unknown values show as written. */
+var RAIL_VALUE_KEYS = {
+  railway: { rail: 'val_rail', light_rail: 'lg_lightRail', subway: 'lg_subway', tram: 'lg_tram', narrow_gauge: 'lg_narrow', monorail: 'lg_monorail', funicular: 'lg_funicular', miniature: 'lg_miniature' },
+  usage: { main: 'lg_main', hsr: 'lg_hsr', branch: 'lg_branch', industrial: 'val_industrial', spur: 'val_spur', military: 'lg_military', tourism: 'lg_tourism', test: 'val_test' }
+};
+function railValueLabel(field, value){
+  var k = RAIL_VALUE_KEYS[field] && RAIL_VALUE_KEYS[field][String(value == null ? '' : value).toLowerCase()];
+  return k && tx(k) !== k ? tx(k) : (value == null ? '' : String(value));
+}
+function styleIcon(s){ return s.live ? LIVE_ICON : MS.icon(s.icon, s.name || s.id); }
+function isLive(){ return !!(currentStyle && currentStyle.live); }
+
+/* Line width and the gap between side-by-side lines, by zoom (px). */
+var WIDTH_STOPS = [[2, 2.5], [4, 4], [6, 6.5], [8, 9], [10, 11]].map(function(s){ return [Z(s[0]), s[1]]; });
+function widthAt(z){
+  if (z <= WIDTH_STOPS[0][0]) return WIDTH_STOPS[0][1];
+  for (var i = 1; i < WIDTH_STOPS.length; i++) {
+    if (z <= WIDTH_STOPS[i][0]) { var a = WIDTH_STOPS[i - 1], b = WIDTH_STOPS[i]; return a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]); }
+  }
+  return WIDTH_STOPS[WIDTH_STOPS.length - 1][1];
+}
+function spacingAt(z){ return widthAt(z) + 1.5; }
+function zoomExpr(fn){
+  var e = ['interpolate', ['linear'], ['zoom']];
+  WIDTH_STOPS.forEach(function(s){ e.push(s[0], fn(s[1] + 1.5, s[1])); });
+  return e;
+}
+/* On the dark theme, near-black lines are lightened so they stay visible. */
+function mapColor(c){ return isDark() && lum(c) < 0.22 ? mixHex(c, 0xffffff, 0.38) : hex(c); }
+
+function addToGrid(m){
+  var minX = Math.floor(Math.min(m.a[0], m.b[0]) / CELL), maxX = Math.floor(Math.max(m.a[0], m.b[0]) / CELL);
+  var minZ = Math.floor(Math.min(m.a[1], m.b[1]) / CELL), maxZ = Math.floor(Math.max(m.a[1], m.b[1]) / CELL);
+  for (var cx = minX; cx <= maxX; cx++) for (var cz = minZ; cz <= maxZ; cz++) {
+    var k = cx + ',' + cz;
+    (grid[k] || (grid[k] = [])).push(m);
+  }
+}
+function mastersNear(x, z, radiusCells){
+  var cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), out = [], seen = {};
+  for (var i = -radiusCells; i <= radiusCells; i++) for (var j = -radiusCells; j <= radiusCells; j++) {
+    (grid[(cx + i) + ',' + (cz + j)] || []).forEach(function(m){ if (!seen[m.id]) { seen[m.id] = true; out.push(m); } });
+  }
+  return out;
+}
+function angleDiff(a, b){ var d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); }
+/* Closest point of a master segment to (x, z): [x, z, distance]. */
+function projectOn(m, x, z){
+  var dx = m.b[0] - m.a[0], dz = m.b[1] - m.a[1], len2 = dx * dx + dz * dz;
+  var t = len2 ? Math.max(0, Math.min(1, ((x - m.a[0]) * dx + (z - m.a[1]) * dz) / len2)) : 0;
+  var px = m.a[0] + dx * t, pz = m.a[1] + dz * t;
+  return [px, pz, dist(px, pz, x, z)];
+}
+/* Whether (x, z) lies beside a master segment, between the ends of it (with a little slack). */
+function alongside(m, x, z){
+  var dx = m.b[0] - m.a[0], dz = m.b[1] - m.a[1], len2 = dx * dx + dz * dz;
+  if (!len2) return false;
+  var t = ((x - m.a[0]) * dx + (z - m.a[1]) * dz) / len2, slack = 0.5 / Math.sqrt(len2);
+  return t >= -slack && t <= 1 + slack;
+}
+function nearestMaster(x, z, wantGroups, radiusCells){
+  var best = null, bestD = Infinity, bestP = null;
+  mastersNear(x, z, radiusCells || 2).forEach(function(m){
+    if (wantGroups && !wantGroups.some(function(g){ return m.lines[g]; })) return;
+    var p = projectOn(m, x, z);
+    if (p[2] < bestD) { bestD = p[2]; best = m; bestP = p; }
+  });
+  return best ? { m: best, x: bestP[0], z: bestP[1], d: bestD } : null;
+}
+
+function buildNetwork(){
+  masters = []; grid = {};
+  /* Masters: one per stretch of track; every line running along it is registered on it, so it can be drawn at its
+     own offset. */
+  var seqs = [];
+  groupOrder.forEach(function(gk){
+    groups[gk].routes.forEach(function(route, ri){
+      var seq = [];
+      (route.path || []).forEach(function(poly){
+        for (var i = 0; i + 1 < poly.length; i++) {
+          var a = poly[i], b = poly[i + 1], dx = b[0] - a[0], dz = b[1] - a[1];
+          if (dx * dx + dz * dz < 0.25) continue;
+          var mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, th = Math.atan2(dz, dx), best = null, bestD = Infinity;
+          mastersNear(mx, mz, 1).forEach(function(m){
+            if (angleDiff(th, m.th) > 0.45) return;
+            /* Only beside a master, not beyond its ends: routes have a curve point every few blocks, and the next
+               piece of the same track always lies within MERGE_BLOCKS of the previous one's end. Merged into it,
+               that piece left a gap, and the lines were drawn as dots. */
+            if (!alongside(m, mx, mz)) return;
+            var p = projectOn(m, mx, mz);
+            if (p[2] > MERGE_BLOCKS) return;
+            m.lines[gk] = true;
+            if (p[2] < bestD) { bestD = p[2]; best = m; }
+          });
+          if (!best) {
+            best = { id: masters.length, a: [a[0], a[1]], b: [b[0], b[1]], th: th, lines: {} };
+            best.lines[gk] = true;
+            masters.push(best);
+            addToGrid(best);
+          }
+          seq.push({ m: best, same: Math.cos(th - best.th) > 0, brk: i === 0 });
+        }
+      });
+      seqs.push({ gk: gk, first: ri === 0, seq: seq });
+    });
+  });
+  masters.forEach(function(m){ m.bundle = groupOrder.filter(function(gk){ return m.lines[gk]; }); });
+
+  /* Draw each line once per master, in runs that keep the same neighbours (and so the same offset). */
+  var feats = [], drawn = {};
+  seqs.forEach(function(rs){
+    var gk = rs.gk, done = drawn[gk] || (drawn[gk] = {}), run = null;
+    function flush(){
+      if (run && run.pts.length > 1 && (rs.first || run.count >= 3)) {
+        var pts = run.same ? run.pts : run.pts.slice().reverse();
+        feats.push({ type: 'Feature', properties: { gk: gk, k: run.k, op: 1, mc: '#888' },
+          geometry: { type: 'LineString', coordinates: pts.map(function(p){ return ll(p[0], p[1]); }) } });
+      }
+      run = null;
+    }
+    rs.seq.forEach(function(s){
+      var m = s.m;
+      /* A master this line already drew (two curve points on the same piece): carry on, without breaking the run. */
+      if (done[m.id]) return;
+      done[m.id] = true;
+      var k = m.bundle.indexOf(gk) - (m.bundle.length - 1) / 2;
+      var sig = m.bundle.join('/') + (s.same ? '+' : '-');
+      var p0 = s.same ? m.a : m.b, p1 = s.same ? m.b : m.a;
+      if (!run || run.sig !== sig || s.brk || dist(run.last[0], run.last[1], p0[0], p0[1]) > 6) {
+        flush();
+        run = { sig: sig, k: k, same: s.same, pts: [p0], count: 0 };
+      }
+      run.pts.push(p1);
+      run.last = p1;
+      run.count++;
+    });
+    flush();
+  });
+  netFeatures = feats;
+
+  /* Stations: where to draw them across the bundle of the lines stopping there. */
+  stationModels.forEach(function(model){
+    model.anchor = null; model.kind = null; model.side = null;
+    var list = model.groups;
+    if (!list.length) return;
+    var near = nearestMaster(model.lx, model.lz, list, 3);
+    if (!near || near.d >= 40) return;
+    var ks = list.filter(function(gk){ return near.m.lines[gk]; }).map(function(gk){ return near.m.bundle.indexOf(gk) - (near.m.bundle.length - 1) / 2; });
+    if (!ks.length) return;
+    var crossing = list.some(function(gk){ return !near.m.lines[gk]; });
+    model.anchor = { m: near.m, x: near.x, z: near.z, kmin: Math.min.apply(null, ks), kmax: Math.max.apply(null, ks) };
+    model.kind = list.length === 1 ? 'tick' : crossing || list.length >= 4 ? 'hub' : 'cap';
+  });
+}
+
+function drawNet(){
+  if (!map.getSource('net')) return;
+  var focus = focusGroup();
+  netFeatures.forEach(function(f){
+    f.properties.op = !focus || f.properties.gk === focus ? 1 : 0.15;
+    f.properties.mc = mapColor(groups[f.properties.gk] ? groups[f.properties.gk].color : 0x888888);
+  });
+  map.getSource('net').setData(fc(isLive() ? netFeatures : []));
+}
+
+/* Where a train is drawn in this style: on its own line's offset in the bundle. */
+function liveOffset(x, z, gk){
+  if (!gk) return [x, z];
+  var near = nearestMaster(x, z, [gk], 1);
+  if (!near || near.d > 12) return [x, z];
+  var k = near.m.bundle.indexOf(gk) - (near.m.bundle.length - 1) / 2;
+  var dx = near.m.b[0] - near.m.a[0], dz = near.m.b[1] - near.m.a[1], len = Math.sqrt(dx * dx + dz * dz) || 1;
+  var off = k * spacingAt(map.getZoom()) * MC.blocksPerPixel(map.getZoom());
+  return [near.x - dz / len * off, near.z + dx / len * off];
+}
+
+/* Station markers and labels (HTML over the map). */
+function rebuildStationMarkers(){
+  Array.prototype.forEach.call(document.querySelectorAll('#overlay .st'), function(el){ el.remove(); });
+  if (!isLive()) return;
+  stationModels.forEach(function(s){
+    if (!s.anchor) return;
+    var mk = document.createElement('div');
+    mk.className = 'mk st ' + s.kind;
+    var lbl = document.createElement('div');
+    lbl.className = 'mk st slbl ' + (s.kind === 'hub' ? 'big' : s.kind === 'cap' ? 'mid' : 'small');
+    lbl.innerHTML = esc(s.name) + (s.sub && s.kind !== 'tick' ? '<span class="s">' + esc(s.sub) + '</span>' : '');
+    s.lblCoded = false;
+    if (s.kind === 'tick') mk.style.setProperty('--tc', mapColor(groups[s.groups[0]].color));
+    var open = function(e){ e.stopPropagation(); clearSearch(); setDetail({ type: 'station', id: s.id }); };
+    mk.onclick = open; lbl.onclick = open;
+    $('overlay').appendChild(mk);
+    $('overlay').appendChild(lbl);
+    s.mk = mk; s.lbl = lbl; s.lw = 0;
+  });
+  stationsDirty = true;
+}
+
+function screenDir(m){
+  var a = map.project(ll(m.a[0], m.a[1])), b = map.project(ll(m.b[0], m.b[1]));
+  var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+  return { dx: dx / len, dy: dy / len, nx: -dy / len, ny: dx / len };
+}
+
+function placeStations(){
+  var z = map.getZoom(), sp = spacingAt(z), w = widthAt(z), placed = [], coded = anyStationCode();
+  var focus = focusGroup(), selId = detail && detail.type === 'station' ? detail.id : null;
+  var W = innerWidth, H = innerHeight;
+  var items = stationModels.filter(function(s){ return s.anchor && s.mk; }).map(function(s){
+    var a = s.anchor, p = map.project(ll(a.x, a.z)), d = screenDir(a.m);
+    var kc = (a.kmin + a.kmax) / 2;
+    return { s: s, p: p, d: d, cx: p.x + d.nx * kc * sp, cy: p.y + d.ny * kc * sp, prio: (s.id === selId ? 10 : 0) + (s.kind === 'hub' ? 3 : s.kind === 'cap' ? 2 : 1) };
+  });
+  items.sort(function(a, b){ return b.prio - a.prio; });
+  items.forEach(function(it){
+    var s = it.s, d = it.d, a = s.anchor, mk = s.mk, lbl = s.lbl;
+    var off = it.cx < -200 || it.cy < -200 || it.cx > W + 200 || it.cy > H + 200;
+    var dimmed = !!focus && s.groups.indexOf(focus) < 0;
+    mk.classList.toggle('dim', dimmed); lbl.classList.toggle('dim', dimmed);
+    mk.classList.toggle('sel', s.id === selId);
+    var angle = Math.atan2(d.ny, d.nx) * 180 / Math.PI;
+    var showMarker = overlays.stations && !off && (s.kind !== 'tick' || z >= Z(4));
+    mk.style.display = showMarker ? '' : 'none';
+    if (showMarker) {
+      if (s.kind === 'tick') {
+        var k = a.kmin, side = k >= 0 ? 1 : -1, len = Math.max(6, w + 3);
+        var tx0 = it.p.x + d.nx * (k * sp + side * (w / 2 + len / 2 - 1)), ty0 = it.p.y + d.ny * (k * sp + side * (w / 2 + len / 2 - 1));
+        mk.style.width = len + 'px'; mk.style.height = Math.max(2.5, w * 0.55) + 'px';
+        mk.style.transform = 'translate(' + tx0.toFixed(1) + 'px,' + ty0.toFixed(1) + 'px) translate(-50%,-50%) rotate(' + angle.toFixed(1) + 'deg)';
+      } else {
+        var across = (a.kmax - a.kmin) * sp + w + 9, along = Math.max(w + 7, 13);
+        if (s.kind === 'hub') { var sz = Math.max(across, 14 + w * 2.6); across = sz; along = sz; }
+        mk.style.width = across + 'px'; mk.style.height = along + 'px';
+        mk.style.transform = 'translate(' + it.cx.toFixed(1) + 'px,' + it.cy.toFixed(1) + 'px) translate(-50%,-50%) rotate(' + (s.kind === 'hub' ? angle + 45 : angle).toFixed(1) + 'deg)';
+      }
+    }
+    /* Labels: big stations beside the bundle, small ones along the line; hidden where they would overlap. Zoomed out,
+       while stations have codes, only the codes are shown. */
+    var codeOnly = coded && z < CODE_ZOOM;
+    if (codeOnly !== s.lblCoded) {
+      s.lblCoded = codeOnly;
+      lbl.innerHTML = codeOnly ? esc(s.code) : esc(s.name) + (s.sub && s.kind !== 'tick' ? '<span class="s">' + esc(s.sub) + '</span>' : '');
+      s.lw = 0;
+    }
+    var showLabel = overlays.stations && overlays.labels && !off && ((codeOnly ? !!s.code : (s.kind === 'hub' || (s.kind === 'cap' && z >= Z(3)) || (s.kind === 'tick' && z >= Z(5.5)))) || s.id === selId);
+    if (showLabel) {
+      if (!s.lw) { lbl.style.display = ''; s.lw = lbl.offsetWidth; s.lh = lbl.offsetHeight; }
+      var rect, transform;
+      if (s.kind === 'tick') {
+        var rot = Math.atan2(d.dy, d.dx) * 180 / Math.PI;
+        if (rot > 90) rot -= 180; else if (rot < -90) rot += 180;
+        var sideT = a.kmin >= 0 ? -1 : 1, gap = w / 2 + 5 + s.lh / 2;
+        var lx = it.p.x + d.nx * (a.kmin * sp + sideT * gap), ly = it.p.y + d.ny * (a.kmin * sp + sideT * gap);
+        transform = 'translate(' + lx.toFixed(1) + 'px,' + ly.toFixed(1) + 'px) translate(-50%,-50%) rotate(' + rot.toFixed(1) + 'deg)';
+        var r = Math.max(s.lw, s.lh) / 2;
+        rect = [lx - r, ly - r * 0.6, lx + r, ly + r * 0.6];
+      } else {
+        var half = s.kind === 'hub' ? Math.max((a.kmax - a.kmin) * sp + w + 9, 14 + w * 2.6) * 0.75 : ((a.kmax - a.kmin) * sp + w + 9) / 2;
+        var g2 = labelGeometry(it.cx, it.cy, labelSide(s, it, half, z), half, s.lw, s.lh);
+        transform = g2.transform;
+        rect = g2.rect;
+      }
+      var clash = placed.some(function(q){ return rect[0] < q[2] + 4 && rect[2] + 4 > q[0] && rect[1] < q[3] + 2 && rect[3] + 2 > q[1]; });
+      if (clash && s.id !== selId) showLabel = false;
+      else { placed.push(rect); lbl.style.transform = transform; }
+    }
+    lbl.style.display = showLabel ? '' : 'none';
+  });
+}
+
+/* Where a big station's label goes: beside the bundle, else left, right, below or above - the first side that covers
+   no line. The lines around a station only move relative to it when the zoom changes, so the choice is kept until
+   then. */
+function labelGeometry(cx, cy, u, half, lw, lh){
+  var bx = cx + u[0] * (half + 12), by = cy + u[1] * (half + 12), rect, transform;
+  if (Math.abs(u[0]) >= 0.3) {
+    var left = u[0] > 0 ? bx : bx - lw;
+    rect = [left, by - lh / 2, left + lw, by + lh / 2];
+    transform = 'translate(' + bx.toFixed(1) + 'px,' + by.toFixed(1) + 'px) translate(' + (u[0] > 0 ? '0' : '-100%') + ',-50%)';
+  } else {
+    var top = u[1] > 0 ? by : by - lh;
+    rect = [bx - lw / 2, top, bx + lw / 2, top + lh];
+    transform = 'translate(' + bx.toFixed(1) + 'px,' + by.toFixed(1) + 'px) translate(-50%,' + (u[1] > 0 ? '0' : '-100%') + ')';
+  }
+  return { rect: rect, transform: transform };
+}
+function labelSide(s, it, half, z){
+  var zb = Math.round(z * 4) + '/' + Math.round(map.getBearing());
+  if (s.side && s.side.zb === zb && s.side.lw === s.lw) return s.side.u;
+  /* Screen points of the track near the station, relative to its centre. */
+  var c = map.project(ll(s.anchor.x, s.anchor.z));
+  var pxPerBlock = 1 / MC.blocksPerPixel(z);
+  var reach = Math.min(600, (Math.max(s.lw, s.lh) + half + 40) / pxPerBlock);
+  var pts = [];
+  mastersNear(s.anchor.x, s.anchor.z, Math.ceil(reach / CELL)).forEach(function(m){
+    [m.a, m.b, [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]].forEach(function(q){
+      var sp = map.project(ll(q[0], q[1]));
+      pts.push([sp.x - it.cx, sp.y - it.cy]);
+    });
+  });
+  var d = it.d, nx = d.nx, ny = d.ny;
+  if (nx < 0 || (Math.abs(nx) < 0.3 && ny < 0)) { nx = -nx; ny = -ny; }
+  var candidates = [[nx, ny], [-nx, -ny], [1, 0], [-1, 0], [0, 1], [0, -1]];
+  var best = candidates[0], bestHits = Infinity, pad = widthAt(z) / 2 + 4;
+  candidates.some(function(u){
+    var r = labelGeometry(0, 0, u, half, s.lw, s.lh).rect, hits = 0;
+    pts.forEach(function(q){ if (q[0] > r[0] - pad && q[0] < r[2] + pad && q[1] > r[1] - pad && q[1] < r[3] + pad) hits++; });
+    if (hits < bestHits) { bestHits = hits; best = u; }
+    return hits === 0;
+  });
+  s.side = { zb: zb, lw: s.lw, u: best };
+  return best;
+}
 
 /* ── data ── */
-function refresh(){
+function refreshConfig(){
   Promise.all([
-    MS.fetchJson('/api/map-style').catch(function(){ return null; }),
-    MS.fetchJson('/api/railways').catch(function(){ return { railways: [] }; }),
-    MS.fetchJson('/api/rail-routes').catch(function(){ return { rails: {} }; }),
-    MS.fetchJson('/api/rails'),
-    MS.fetchJson('/api/livemap/lines').catch(function(){ return { lines: [] }; })
+    MS.fetchJson(api('/api/map-style')).catch(function(){ return null; }),
+    MS.fetchJson(api('/api/railways')).catch(function(){ return null; }),
+    MS.fetchJson(api('/api/rail-routes')).catch(function(){ return null; }),
+    /* Electrification, gauge, ... from config/MAGIC/system/*.json */
+    MS.fetchJson(api('/api/system-data')).catch(function(){ return null; })
   ]).then(function(res){
-    setLive(true);
     if (res[0]) setStyleConfig(res[0]);
-    railwayDefs = res[1].railways || [];
-    railRoutes = res[2].rails || {};
-    var data = res[3] || {};
-    rails = data.rails || [];
-    stations = data.stations || [];
-    vehicles = data.vehicles || [];
-    routes = {};
-    (data.routes || []).forEach(function(r){ if (r && r.id != null) routes[String(r.id)] = r; });
-    lines = res[4].lines || [];
-    defsByRail = MS.matchDefinitions(rails, railwayDefs, railRoutes);
+    var defs = res[1] ? res[1].railways || [] : railwayDefs, rr = res[2] ? res[2].rails || {} : railRoutes, sys = res[3] || systemData;
+    var changed = JSON.stringify(defs) !== JSON.stringify(railwayDefs) || JSON.stringify(rr) !== JSON.stringify(railRoutes) || JSON.stringify(sys) !== JSON.stringify(systemData);
+    railwayDefs = defs; railRoutes = rr; systemData = sys;
+    if (changed) { resetMatches(); scheduleRailDraw(); }
+    showWarnings();
     if (!currentStyle) chooseInitialStyle();
-    drawRails();
-    drawStations();
-    drawVehicles();
+  });
+}
+
+/* Version of the rails, extent of the network, stations and routes. A new version reloads the tiles on screen. */
+function refreshMeta(){
+  MS.fetchJson(api('/api/rail-tiles/meta')).then(function(m){
+    setLive(true);
+    var changed = !meta || meta.version !== m.version;
+    meta = m;
+    routes = {};
+    (m.routes || []).forEach(function(r){ if (r) routes[nid(r.hex != null ? r.hex : r.id)] = r; });
+    drawStationAreas();
+    if (changed) updateRailTiles();
+    if (!fitted && m.bounds) { fitted = true; fitAll(false); }
     updateStats();
-    if (!fitted && rails.length) { fitted = true; fitAll(false); }
   }).catch(function(){ setLive(false); });
 }
 
-function setLive(ok){ document.getElementById('liveDot').className = 'live' + (ok ? '' : ' off'); }
+var liveOk = false;
+function setLive(ok){ liveOk = ok; $('liveDot').className = 'live' + (ok ? '' : ' off'); $('liveBit').title = ok ? tx('live') : tx('offline'); }
+
+/* Lines (routes grouped by colour, name and number) and the stations they stop at, for the panel. */
+var linesData = [], stationsData = [], groups = {}, groupOrder = [], routeGroup = {}, stationModels = [], stationById = {};
+function lineKey(l){ return hex(l.color) + '|' + clean(l.name) + '|' + clean(l.number); }
+/* The routes' paths are only needed (and only fetched) for the "Live lines" style. */
+function loadLines(){
+  var withPaths = isLive();
+  MS.fetchJson(api('/api/livemap/lines' + (withPaths ? '' : '?paths=0'))).then(function(data){
+    linesData = (data.lines || []).map(function(l){ l.id = nid(l.id); return l; });
+    stationsData = data.stations || [];
+    liveLoaded = withPaths;
+    buildLines();
+    if (withPaths) { buildNetwork(); drawNet(); rebuildStationMarkers(); }
+    drawStations();
+    if (!detail || detail.type !== 'editor') renderView();
+    updateStats();
+  }).catch(function(){});
+}
+function buildLines(){
+  groups = {}; groupOrder = []; routeGroup = {}; stationModels = []; stationById = {};
+  linesData.forEach(function(l){
+    var key = lineKey(l), g = groups[key];
+    if (!g) {
+      var np = nameParts(l.name);
+      g = groups[key] = { key: key, name: np.main || clean(l.number) || '?', sub: np.sub, number: clean(l.number), color: l.color, routes: [], stops: [] };
+      groupOrder.push(key);
+    }
+    g.routes.push(l);
+    if ((l.stops || []).length > g.stops.length) g.stops = l.stops;
+    routeGroup[l.id] = key;
+  });
+  groupOrder.sort(function(a, b){ var ga = groups[a], gb = groups[b]; return (ga.number || ga.name).localeCompare(gb.number || gb.name, undefined, { numeric: true }); });
+  stationsData.forEach(function(st){
+    var id = nid(st.id), gks = {}, sx = 0, sz = 0, n = 0;
+    linesData.forEach(function(l){ (l.stops || []).forEach(function(s){ if (nid(s.stationId) === id) { gks[routeGroup[l.id]] = true; sx += s.x; sz += s.z; n++; } }); });
+    var np = nameParts(st.name);
+    var m = { id: id, name: np.main, sub: np.sub, full: String(st.name || ''), code: String(st.code || ''), color: st.color, groups: groupOrder.filter(function(gk){ return gks[gk]; }), x: st.x, z: st.z,
+      lx: n ? sx / n : st.x, lz: n ? sz / n : st.z };
+    stationModels.push(m);
+    stationById[id] = m;
+  });
+  stationModels.sort(function(a, b){ return b.groups.length - a.groups.length || a.name.localeCompare(b.name); });
+}
+
+function pollVehicles(){
+  MS.fetchJson(api('/api/rails?mode=core-vehicles')).then(function(data){
+    noticeKey = data && data.jmeShowVehicles === false ? 'vehiclesOff' : null;
+    if (!data || data.cachedResponseTime === lastVehicleTime) return;
+    lastVehicleTime = data.cachedResponseTime;
+    vehicles = data.vehicles || [];
+    trains.update(vehicles, performance.now());
+    [shownSpeed, trainCoords].forEach(function(m){ Object.keys(m).forEach(function(id){ if (!trains.get(id)) delete m[id]; }); });
+    renderPin();
+    updateStats();
+    if ((detail && detail.type !== 'editor') || (!detail && tab === 'delays') || query) renderView();
+  }).catch(function(){});
+}
+
+function animateVehicles(now){
+  if (now - lastVehicleFrame >= VEHICLE_FRAME_MS) {
+    lastVehicleFrame = now;
+    drawVehicles(now);
+    if (stationsDirty && isLive()) { stationsDirty = false; placeStations(); }
+    drawPlayers(now);
+    /* Following a train: the clicked one (its window open), else the one in the panel. The map centres on where the
+       train is drawn, so the train and its window stay put on screen while the map moves under them. */
+    var fid = pinned || (detail && detail.type === 'train' ? detail.id : null);
+    if (follow && fid && (!detail || detail.type !== 'player')) {
+      if (trainCoords[fid]) map.jumpTo({ center: trainCoords[fid] });
+      else { var t = trains.get(fid), p = t && t.drawn; if (p) map.jumpTo({ center: ll(p.x, p.z) }); }
+    }
+    if (follow && detail && detail.type === 'player') {
+      var pl = playerById(detail.id);
+      if (pl) map.jumpTo({ center: ll.apply(null, playerPos(pl, now)) });
+    }
+  }
+  requestAnimationFrame(animateVehicles);
+}
+
+/* map-style.yaml and config/MAGIC/system/*.json errors. */
+var styleWarning = '';
+function showWarnings(){
+  var warn = $('warn'), msgs = [];
+  if (styleWarning) msgs.push(styleWarning);
+  var errs = (systemData && systemData.errors) || {};
+  Object.keys(errs).forEach(function(k){ msgs.push('config/MAGIC/system/' + errs[k] + ' (using the last working version)'); });
+  warn.textContent = msgs.join(' · ');
+  warn.classList.toggle('show', msgs.length > 0);
+}
 
 function setStyleConfig(cfg){
-  var warn = document.getElementById('warn');
-  if (cfg.error) { warn.textContent = cfg.error + ' (showing the last working version)'; warn.classList.add('show'); }
-  else warn.classList.remove('show');
+  styleWarning = cfg.error ? cfg.error + ' (showing the last working version)' : '';
   var changed = JSON.stringify(cfg.styles) !== JSON.stringify(styleCfg.styles) || cfg.theme !== styleCfg.theme || JSON.stringify(cfg.background) !== JSON.stringify(styleCfg.background);
   styleCfg = cfg;
   if (!changed) return;
-  if (currentStyle) currentStyle = MS.findStyle(styleCfg, currentStyle.id) || null;
-  if (!currentStyle && rails.length) chooseInitialStyle();
+  if (currentStyle) currentStyle = findAnyStyle(currentStyle.id) || null;
+  if (!currentStyle) chooseInitialStyle();
   renderStyleBar();
   renderLayersMenu();
   applyTheme();
@@ -420,18 +1254,18 @@ function setStyleConfig(cfg){
 
 function chooseInitialStyle(){
   var fromHash = (location.hash.match(/style=([\w-]+)/) || [])[1];
-  currentStyle = MS.findStyle(styleCfg, fromHash) || MS.findStyle(styleCfg, styleCfg.defaultStyle) || (styleCfg.styles || [])[0] || null;
+  currentStyle = findAnyStyle(fromHash) || MS.findStyle(styleCfg, styleCfg.defaultStyle) || (styleCfg.styles || [])[0] || null;
   renderStyleBar();
   renderLayersMenu();
-  if (currentStyle) drawStyle();
+  if (currentStyle) { drawStyle(); drawRails(); }
 }
 
 function setStyle(id){
-  var s = MS.findStyle(styleCfg, id);
+  var s = findAnyStyle(id);
   if (!s) return;
   currentStyle = s;
   hiddenLegend = {};
-  history.replaceState(null, '', '#style=' + encodeURIComponent(id));
+  history.replaceState(null, '', location.pathname + location.search + '#style=' + encodeURIComponent(id));
   renderStyleBar();
   renderLayersMenu();
   drawStyle();
@@ -442,99 +1276,178 @@ function setStyle(id){
 /* ── drawing ── */
 function drawStyle(){
   if (!map.getSource('rails') || !currentStyle) return;
-  MS.addRailLayers(map, 'rails', currentStyle, { prefix: 'rail-', before: 'station-area',
-    casing: cssVar('--rail-casing'), casingOpacity: 0.85, textColor: cssVar('--rail-text'), textHalo: cssVar('--station-halo') });
-  MS.setRailLayersVisible(map, 'rail-', true);
+  var live = isLive();
+  document.body.classList.toggle('live-lines', live);
+  map.setLayoutProperty('net-line', 'visibility', live ? 'visible' : 'none');
+  if (live) {
+    MS.removeRailLayers(map, 'rail-');
+    if (!liveLoaded) loadLines(); else { drawNet(); rebuildStationMarkers(); }
+  } else {
+    MS.addRailLayers(map, 'rails', currentStyle, { prefix: 'rail-', before: 'focus-line',
+      casing: cssVar('--rail-casing'), casingOpacity: 0.85, textColor: cssVar('--rail-text'), textHalo: cssVar('--station-halo') });
+    MS.setRailLayersVisible(map, 'rail-', true);
+    rebuildStationMarkers();
+    drawNet();
+    updateRailTiles();
+  }
   setLabelsVisible();
+  applyFocus();
 }
 
-function drawRails(){
-  if (!map.getSource('rails') || !currentStyle) return;
-  var hidden = hiddenLegend;
-  map.getSource('rails').setData(MS.railFeatures(rails, defsByRail, railRoutes, currentStyle, ll, function(rail, props){
-    if (!Object.keys(hidden).length) return true;
-    return !hidden[MS.evaluate(currentStyle, props).key];
-  }));
-}
-
-function drawStations(){
-  if (!map.getSource('stations')) return;
+function drawStationAreas(){
+  if (!map.getSource('station-areas') || !meta) return;
   var feats = [];
-  stations.forEach(function(s){
+  (meta.stations || []).forEach(function(s){
     var p1 = s.position1, p2 = s.position2;
     if (!p1 || !p2) return;
     var x1 = Math.min(p1.x, p2.x), x2 = Math.max(p1.x, p2.x), z1 = Math.min(p1.z, p2.z), z2 = Math.max(p1.z, p2.z);
-    var color = s.color != null ? hex(s.color) : '#888888';
-    feats.push({ type: 'Feature', properties: { name: clean(s.name), color: color },
+    feats.push({ type: 'Feature', properties: { color: s.color != null ? hex(s.color) : '#888888' },
       geometry: { type: 'Polygon', coordinates: [[ll(x1, z1), ll(x2, z1), ll(x2, z2), ll(x1, z2), ll(x1, z1)]] } });
-    feats.push({ type: 'Feature', properties: { name: clean(s.name), color: color, full: String(s.name || '') },
-      geometry: { type: 'Point', coordinates: ll((x1 + x2) / 2, (z1 + z2) / 2) } });
   });
-  map.getSource('stations').setData(fc(feats));
+  map.getSource('station-areas').setData(fc(feats));
 }
 
-function vehicleColor(v){
-  if (v.lineColor != null && (v.lineName || v.canceled || v.cancelled)) return hex(v.lineColor);
-  var r = routes[String(v.routeId)];
-  return r && r.color != null ? hex(r.color) : '#6366f1';
-}
-
-function drawVehicles(){
-  if (!map.getSource('vehicles')) return;
-  map.getSource('vehicles').setData(fc(vehicles.filter(function(v){
-    return v && v.position && !hiddenCats[getRouteType(routes[String(v.routeId)])];
-  }).map(function(v){
-    var cat = getRouteType(routes[String(v.routeId)]);
-    return { type: 'Feature', properties: {
-      color: vehicleColor(v), bearing: typeof v.bearing === 'number' ? v.bearing : -1,
-      lineName: clean(v.lineName) || clean((routes[String(v.routeId)] || {}).name) || 'Not in service',
-      destination: clean(v.destination), nextStation: clean(v.nextStation), speed: Math.round(Math.abs(v.speed || 0) * 3600),
-      delayMin: Math.round((v.deviationMillis || 0) / 60000), canceled: !!(v.canceled || v.cancelled), category: CAT_LABELS[cat] || cat
-    }, geometry: { type: 'Point', coordinates: ll(v.position.x, v.position.z) } };
+/* Station codes (up to 4 characters, set in the station's screen in game): while any station has one, the zoomed-out
+   map labels stations with their code only, from further out than names. */
+var CODE_ZOOM = Z(5);
+function anyStationCode(){ return stationModels.some(function(s){ return !!s.code; }); }
+function shortLabel(s, coded){ return coded ? s.code : s.name; }
+function drawStations(){
+  if (!map.getSource('stations')) return;
+  var focus = focusGroup(), coded = anyStationCode();
+  if (map.getLayer('station-label')) map.setLayerZoomRange('station-label', coded ? Z(1.5) : Z(3.5), 24);
+  map.getSource('stations').setData(fc(stationModels.map(function(s){
+    return { type: 'Feature', properties: { sid: s.id, name: s.name, short: shortLabel(s, coded), lines: s.groups.length, dim: !!focus && s.groups.indexOf(focus) < 0 },
+      geometry: { type: 'Point', coordinates: ll(s.x, s.z) } };
   })));
 }
 
+/* ── trains ── */
+function delayInfo(v){
+  if (v.canceled || v.cancelled) return { cls: 'canceled', color: 'var(--canceled)', v: '--canceled', text: tx('canceled') };
+  var m = Math.round((v.deviationMillis || 0) / 60000);
+  if (m <= -1) return { cls: 'early', color: 'var(--early)', v: '--early', text: tx('early', { n: Math.abs(m) }) };
+  if (m < 1) return { cls: 'ontime', color: 'var(--ontime)', v: '--ontime', text: tx('onTime') };
+  if (m < 5) return { cls: 'late', color: 'var(--late)', v: '--late', text: tx('lateMin', { n: m }) };
+  return { cls: 'verylate', color: 'var(--verylate)', v: '--verylate', text: tx('lateMin', { n: m }) };
+}
+function isOnTime(v){ return (v.deviationMillis || 0) < 60000; }
+function trainGroup(v){ return routeGroup[nid(v.routeId)] || null; }
+function shortName(s){ var w = String(s || '?').split(/\s+/)[0]; return w.length > 5 ? w.slice(0, 5) : w; }
+/* Cancelled entries are named "Canceled" by the server, so they take their route's line. A train with no route yet
+   (leaving the depot) has no line: it shows as out of service. */
+function trainLine(v){
+  var g = groups[trainGroup(v)], canceled = !!(v.canceled || v.cancelled);
+  if (!canceled && clean(v.lineName)) return { inService: true, label: clean(v.lineNumber) || shortName(clean(v.lineName)), name: clean(v.lineName), color: v.lineColor != null ? v.lineColor : g ? g.color : 0x888888 };
+  if (g) return { inService: true, label: g.number || shortName(g.name), name: g.name, color: g.color };
+  var r = routes[nid(v.routeId)];
+  if (!canceled && r) return { inService: true, label: clean(r.number) || shortName(clean(r.name)), name: clean(r.name), color: r.color };
+  return { inService: false, label: canceled ? '×' : '', name: canceled ? tx('canceled') : tx('outOfService'), color: null };
+}
+function running(){ return vehicles.filter(function(v){ return !(v.canceled || v.cancelled) && trainLine(v).inService; }); }
+function vehicleById(id){ for (var i = 0; i < vehicles.length; i++) if (String(vehicles[i].id) === id) return vehicles[i]; return null; }
+function trainPos(v){ var t = trains.get(v.id), p = t && t.drawn; return p ? [p.x, p.z] : [v.position ? v.position.x : 0, v.position ? v.position.z : 0]; }
+
+/* The speed written next to a train changes at most twice a second, so it can be read while the train speeds up. */
+var shownSpeed = {};
+function heldSpeed(t, now){
+  var s = shownSpeed[t.id], kph = Math.round(t.speed * 3600);
+  now = now || performance.now();
+  if (!s || (s.v !== kph && now - s.at >= 500)) s = shownSpeed[t.id] = { v: kph, at: now };
+  return s.v;
+}
+
+/* Trains at their interpolated positions along the track (see MC.Trains in map-core.js). */
+function drawVehicles(now){
+  if (!map || !map.getSource('vehicles')) return;
+  now = now || performance.now();
+  var focus = focusGroup(), sel = detail && detail.type === 'train' ? detail.id : null, rings = {}, live = isLive() && masters.length;
+  map.getSource('vehicles').setData(fc(trains.positions(now).filter(function(t){
+    return !hiddenCats[getRouteType(routes[nid(t.v.routeId)])];
+  }).map(function(t){
+    var v = t.v, info = trainLine(v), d = delayInfo(v);
+    var b = t.dir && t.speed * 3600 >= 1 ? MC.bearing(t.dir) : (typeof v.bearing === 'number' ? v.bearing : -1);
+    var label = info.label + (showSpeed && info.inService ? ' · ' + tx('kmh', { n: heldSpeed(t, now) }) : '');
+    return { type: 'Feature', properties: {
+      id: t.id, color: info.color == null ? cssVar('--canceled') : hex(info.color), ring: rings[d.v] || (rings[d.v] = cssVar(d.v)), bearing: b, label: label,
+      canceled: d.cls === 'canceled', dim: !!focus && trainGroup(v) !== focus, sel: t.id === sel
+    }, geometry: { type: 'Point', coordinates: trainCoords[t.id] = live ? ll.apply(null, liveOffset(t.x, t.z, trainGroup(v))) : ll(t.x, t.z) } };
+  })));
+  /* The windows move with the train every frame. */
+  if (pinned && trainCoords[pinned] && pinPopup.isOpen()) pinPopup.setLngLat(trainCoords[pinned]);
+  if (hoverId && trainCoords[hoverId] && hoverPopup.isOpen()) hoverPopup.setLngLat(trainCoords[hoverId]);
+}
+
 function updateStats(){
-  var running = vehicles.filter(function(v){ return !(v.canceled || v.cancelled); });
-  document.getElementById('sTrains').textContent = running.length;
-  document.getElementById('sLines').textContent = lines.length || Object.keys(routes).length;
-  document.getElementById('sDelayed').textContent = running.filter(function(v){ return (v.deviationMillis || 0) > 30000; }).length;
+  var list = running();
+  $('sTrains').textContent = tn('trains', list.length);
+  $('sLines').textContent = tn('routesCount', groupOrder.length || Object.keys(routes).length);
+  $('sDelayed').textContent = tx('delayedCount', { n: list.filter(function(v){ return !isOnTime(v); }).length });
 }
 
 function setLabelsVisible(){
   var vis = function(id, on){ if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   vis('rail-text', overlays.labels);
-  vis('station-label', overlays.labels && overlays.stations);
-  vis('station-dot', overlays.stations);
-  vis('station-area', overlays.stations);
+  /* In "Live lines" the stations are drawn across the bundles instead (placeStations). */
+  var live = isLive();
+  vis('station-label', overlays.labels && overlays.stations && !live);
+  vis('station-dot', overlays.stations && !live);
+  vis('station-area', overlays.stations && !live);
+  stationsDirty = true;
   vis('vehicle-dot', overlays.trains);
   vis('vehicle-arrow', overlays.trains);
+  vis('vehicle-sel', overlays.trains);
+  vis('vehicle-label', overlays.trains && overlays.labels);
   vis('world', overlays.world);
+  vis('player-dot', overlays.players);
+  vis('player-head', overlays.players);
+  vis('player-label', overlays.players && overlays.labels);
+}
+
+/* ── the line open in the panel: its rails on top in its colour, everything else faded ── */
+function focusGroup(){ return detail && detail.type === 'line' ? detail.id : null; }
+function applyFocus(){
+  if (!map.getLayer('focus-line')) return;
+  var gk = focusGroup(), g = gk && groups[gk];
+  var ids = g ? g.routes.map(function(r){ return nid(r.id); }) : [];
+  var match = ids.length && !isLive() ? ['any'].concat(ids.map(function(id){ return ['in', '|' + id + '|', ['get', 'rk']]; })) : null;
+  map.setFilter('focus-line', match || ['boolean', false]);
+  if (g) map.setPaintProperty('focus-line', 'line-color', hex(g.color));
+  ((map.__magicRailLayers || {})['rail-'] || []).forEach(function(id){
+    if (!map.getLayer(id) || id === 'rail-text') return;
+    map.setPaintProperty(id, 'line-opacity', match ? 0.3 : (id === 'rail-casing' ? 0.85 : 1));
+  });
+  if (isLive()) drawNet();
+  stationsDirty = true;
+  drawStations();
+  drawVehicles();
 }
 
 /* ── style bar, layers menu, legend ── */
 function renderStyleBar(){
-  var bar = document.getElementById('stylebar');
-  bar.innerHTML = (styleCfg.styles || []).map(function(s){
+  var bar = $('stylebar');
+  bar.innerHTML = allStyles().map(function(s){
     var on = currentStyle && currentStyle.id === s.id;
-    return '<button class="' + (on ? 'on' : '') + '" data-style="' + esc(s.id) + '" title="' + esc(s.name || s.id) + '" aria-label="' + esc(s.name || s.id) + '" aria-pressed="' + on + '">' + MS.icon(s.icon, s.name || s.id) + '</button>';
+    return '<button class="' + (on ? 'on' : '') + '" data-style="' + esc(s.id) + '" title="' + esc(styleName(s)) + '" aria-label="' + esc(styleName(s)) + '" aria-pressed="' + on + '">' + styleIcon(s) + '</button>';
   }).join('');
   Array.prototype.forEach.call(bar.querySelectorAll('button'), function(b){ b.onclick = function(){ setStyle(b.getAttribute('data-style')); }; });
 }
 
+var showSpeed = load('speed') === '1';
 function renderLayersMenu(){
-  var menu = document.getElementById('layersMenu');
-  var html = '<h6>Map style</h6>' + (styleCfg.styles || []).map(function(s){
+  var menu = $('layersMenu');
+  var html = '<h6>' + esc(tx('mapStyle')) + '</h6>' + allStyles().map(function(s){
     var on = currentStyle && currentStyle.id === s.id;
-    return '<div class="item' + (on ? ' on' : '') + '" data-style="' + esc(s.id) + '">' + MS.icon(s.icon, s.name || s.id) + esc(s.name || s.id) + '</div>';
+    return '<div class="item' + (on ? ' on' : '') + '" data-style="' + esc(s.id) + '">' + styleIcon(s) + esc(styleName(s)) + '</div>';
   }).join('');
-  html += '<hr><h6>Show</h6>';
-  [['trains', 'Trains'], ['stations', 'Stations'], ['labels', 'Labels'], ['world', 'World map']].forEach(function(o){
-    html += '<label><input type="checkbox" data-overlay="' + o[0] + '"' + (overlays[o[0]] ? ' checked' : '') + '>' + o[1] + '</label>';
+  html += '<hr><h6>' + esc(tx('show')) + '</h6>';
+  [['trains', 'layerTrains'], ['players', 'layerPlayers'], ['stations', 'layerStations'], ['labels', 'layerLabels'], ['world', 'worldMap']].forEach(function(o){
+    html += '<label><input type="checkbox" data-overlay="' + o[0] + '"' + (overlays[o[0]] ? ' checked' : '') + '>' + esc(tx(o[1])) + '</label>';
   });
-  html += '<hr><h6>Trains by service</h6>';
+  html += '<label><input type="checkbox" id="speedToggle"' + (showSpeed ? ' checked' : '') + '>' + esc(tx('speedOnTrains')) + '</label>';
+  html += '<hr><h6>' + esc(tx('byService')) + '</h6>';
   Object.keys(CAT_COLORS).forEach(function(c){
-    html += '<label><input type="checkbox" data-cat="' + c + '"' + (hiddenCats[c] ? '' : ' checked') + '><span class="dot" style="background:' + CAT_COLORS[c] + '"></span>' + esc(CAT_LABELS[c]) + '</label>';
+    html += '<label><input type="checkbox" data-cat="' + c + '"' + (hiddenCats[c] ? '' : ' checked') + '><span class="dot" style="background:' + CAT_COLORS[c] + '"></span>' + esc(T.cat(c)) + '</label>';
   });
   menu.innerHTML = html;
   Array.prototype.forEach.call(menu.querySelectorAll('[data-style]'), function(el){ el.onclick = function(){ setStyle(el.getAttribute('data-style')); }; });
@@ -544,24 +1457,41 @@ function renderLayersMenu(){
   Array.prototype.forEach.call(menu.querySelectorAll('[data-cat]'), function(el){
     el.onchange = function(){ if (el.checked) delete hiddenCats[el.getAttribute('data-cat')]; else hiddenCats[el.getAttribute('data-cat')] = true; drawVehicles(); };
   });
+  $('speedToggle').onchange = function(e){ showSpeed = e.target.checked; save('speed', showSpeed ? '1' : '0'); drawVehicles(); };
 }
+/* The language list in the map configuration. */
+function renderLangSelect(){
+  $('langSelect').innerHTML = I.LANGS.map(function(l){
+    return '<option value="' + l[0] + '"' + (l[0] === T.lang ? ' selected' : '') + ' lang="' + l[0] + '">' + esc(l[1]) + '</option>';
+  }).join('');
+}
+$('langSelect').onchange = function(e){ setLang(e.target.value); };
 
 function renderLegend(){
-  var el = document.getElementById('legend');
+  var el = $('legend');
   if (!legendOpen || !currentStyle) { el.classList.remove('open'); return; }
-  var items = MS.legend(currentStyle);
-  var html = '<div class="legend-head"><h5>' + esc(currentStyle.name || currentStyle.id) + '</h5><button class="close" id="legendClose" aria-label="Close legend">✕</button></div><div class="legend-body">';
-  html += items.map(function(it){
-    return '<div class="legend-row' + (hiddenLegend[it.key] ? ' off' : '') + '" data-key="' + esc(it.key) + '" title="Click to hide or show">' + MS.legendSwatch(it) + '<span class="lbl">' + esc(it.label) + '</span></div>';
+  var items = isLive() ? [] : MS.legend(currentStyle);
+  var html = '<div class="legend-head"><h5>' + esc(styleName(currentStyle)) + '</h5><button class="close" id="legendClose" aria-label="' + esc(tx('close')) + '">✕</button></div><div class="legend-body">';
+  /* "Live lines": the lines; each opens its details. */
+  if (isLive()) html += groupOrder.map(function(gk){
+    var g = groups[gk];
+    return '<div class="legend-row" data-gk="' + esc(gk) + '">' + MS.legendSwatch({ color: mapColor(g.color), width: 1.4 }) + '<span class="lbl">' + esc(groupLabel(g)) + '</span></div>';
   }).join('');
-  html += '<div class="legend-section">Map</div>';
-  html += '<div class="legend-row" style="cursor:default"><span class="station-swatch"><i></i></span><span class="lbl" style="color:var(--station-text);font-weight:600">Station</span></div>';
-  html += '<div class="legend-row" style="cursor:default"><span class="station-swatch"><span class="dot" style="background:#6366f1;border:2px solid #fff;box-shadow:0 0 0 1px var(--border)"></span></span><span class="lbl">Train (line colour)</span></div>';
-  if (currentStyle.gradient) html += '<div class="legend-note">Colours between the listed values blend smoothly.</div>';
-  html += '<div class="legend-note">Click an entry to hide or show those rails. Colours are set in map-style.yaml.</div></div>';
+  html += items.map(function(it){
+    return '<div class="legend-row' + (hiddenLegend[it.key] ? ' off' : '') + '" data-key="' + esc(it.key) + '">' + MS.legendSwatch(it) + '<span class="lbl">' + esc(legendLabel(it.label)) + '</span></div>';
+  }).join('');
+  html += '<div class="legend-section">' + esc(tx('mapSection')) + '</div>';
+  html += '<div class="legend-row" style="cursor:default"><span class="station-swatch"><i></i></span><span class="lbl" style="color:var(--station-text);font-weight:600">' + esc(tx('station')) + '</span></div>';
+  html += '<div class="legend-row" style="cursor:default"><span class="station-swatch"><span class="dot" style="background:#6366f1;border:2.5px solid var(--ontime)"></span></span><span class="lbl">' + esc(tx('trainLegend')) + '</span></div>';
+  html += '<div class="legend-inline" style="padding:4px 12px 0"><span><i class="dot" style="background:var(--ontime)"></i>' + esc(tx('onTime')) + '</span><span><i class="dot" style="background:var(--late)"></i>' + esc(tx('lateMin', { n: '1–4' })) + '</span><span><i class="dot" style="background:var(--verylate)"></i>' + esc(tx('lateMin', { n: 5 })) + '</span><span><i class="dot" style="background:var(--early)"></i>' + esc(tx('earlyLegend')) + '</span></div>';
+  if (currentStyle.gradient) html += '<div class="legend-note">' + esc(tx('gradientHint')) + '</div>';
+  html += '<div class="legend-note">' + esc(tx('legendHint')) + '</div></div>';
   el.innerHTML = html;
   el.classList.add('open');
-  document.getElementById('legendClose').onclick = function(){ legendOpen = false; renderLegend(); };
+  $('legendClose').onclick = function(){ legendOpen = false; renderLegend(); };
+  Array.prototype.forEach.call(el.querySelectorAll('.legend-row[data-gk]'), function(row){
+    row.onclick = function(){ setDetail({ type: 'line', id: row.getAttribute('data-gk') }); };
+  });
   Array.prototype.forEach.call(el.querySelectorAll('.legend-row[data-key]'), function(row){
     row.onclick = function(){
       var k = row.getAttribute('data-key');
@@ -572,168 +1502,992 @@ function renderLegend(){
   });
 }
 
+/* ── live panel: stations, delays and lines, and the details of a station, line or train ── */
+var tab = load('tab') || 'stations', detail = null, query = '', follow = false;
+var panelOpen = params.get('panel') === '1' || (load('panel') != null ? load('panel') === '1' : !isMobile());
+
+function setPanel(open){
+  panelOpen = open; save('panel', open ? '1' : '0');
+  document.body.classList.toggle('side-open', open);
+  $('panelBtn').classList.toggle('on', open);
+  $('panelBtn').setAttribute('aria-pressed', open);
+}
+function panelPadding(p){
+  if (isMobile()) return { top: 120, bottom: (panelOpen || query ? innerHeight * 0.40 : 0) + 20, left: p, right: p };
+  return { top: p + 10, bottom: p, left: (panelOpen || query ? 400 : 0) + p, right: 60 + p };
+}
+
+function setTab(name){ tab = name; save('tab', name); detail = null; follow = false; afterDetailChange(); }
+function setDetail(d){
+  detail = d; follow = false;
+  if (d) setPanel(true);
+  if (d && d.type === 'station' && stationById[d.id]) {
+    var s = stationById[d.id];
+    map.easeTo({ center: ll(s.x, s.z), zoom: Math.max(map.getZoom(), Z(6)), padding: panelPadding(0) });
+  }
+  if (d && d.type === 'line') fitGroup(d.id);
+  if (d && d.type === 'player') {
+    var pl = playerById(d.id);
+    if (pl) map.easeTo({ center: ll.apply(null, playerPos(pl)), zoom: Math.max(map.getZoom(), Z(6)), padding: panelPadding(0) });
+  }
+  if (d && d.type === 'train') {
+    var v = vehicleById(d.id);
+    if (v) { var p = trainPos(v); map.easeTo({ center: ll(p[0], p[1]), zoom: Math.max(map.getZoom(), Z(6)), padding: panelPadding(0) }); }
+  }
+  afterDetailChange();
+}
+function afterDetailChange(){
+  applyFocus();
+  renderView();
+  var c = document.querySelector('#view .content');
+  if (c) c.scrollTop = 0;
+}
+function fitGroup(gk){
+  var g = groups[gk], pts = [];
+  if (!g) return;
+  g.routes.forEach(function(r){ (r.stops || []).forEach(function(s){ pts.push(s); }); });
+  fitPoints(pts, Z(7));
+}
+function fitPoints(pts, maxZoom){
+  var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  pts.forEach(function(p){ x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+  if (isFinite(x0)) map.fitBounds([ll(x0, z1), ll(x1, z0)], { padding: panelPadding(50), maxZoom: maxZoom || Z(9) });
+}
+
+function pctHtml(list){
+  if (!list.length) return '';
+  var on = list.filter(isOnTime).length, p = Math.round(100 * on / list.length);
+  return '<span class="pct" style="color:hsl(' + Math.round(20 + p * 1.3) + ' 70% ' + (isDark() ? 62 : 36) + '%)">' + esc(tx('onTimePct', { p: p })) + '</span>';
+}
+function groupLabel(g){ return g.number && g.name.toLowerCase().indexOf(g.number.toLowerCase()) < 0 ? g.number + ' ' + g.name : g.name; }
+function groupPill(gk, asButton){
+  var g = groups[gk];
+  if (!g) return '';
+  var tag = asButton ? 'button' : 'span';
+  return '<' + tag + ' class="pill" style="' + pillStyle(g.color) + '"' + (asButton ? ' data-line="' + esc(gk) + '"' : '') + ' title="' + esc(g.name) + '">' + esc(groupLabel(g)) + '</' + tag + '>';
+}
+function trainsOf(gks){ return running().filter(function(v){ return gks.indexOf(trainGroup(v)) >= 0; }); }
+function stripe(s){ return s.color != null ? hex(s.color) : s.groups[0] ? hex(groups[s.groups[0]].color) : 'transparent'; }
+
+function stationRow(s){
+  return '<div class="row" data-station="' + esc(s.id) + '" style="--stripe:' + stripe(s) + '">' +
+    '<div class="ttl">' + (s.code ? '<span class="code">' + esc(s.code) + '</span>' : '') + esc(s.name) + (s.sub ? '<small>' + esc(s.sub) + '</small>' : '') + '</div>' +
+    '<div class="meta"><span>' + esc(tn('routesCount', s.groups.length)) + '</span>' + pctHtml(trainsOf(s.groups)) + '</div>' +
+    '<div class="pills">' + s.groups.map(function(gk){ return groupPill(gk); }).join('') + '</div></div>';
+}
+function routeRow(gk){
+  var g = groups[gk], st = g.stops || [], list = trainsOf([gk]);
+  return '<div class="row" data-line="' + esc(gk) + '" style="--stripe:' + hex(g.color) + '">' +
+    '<div class="pills">' + groupPill(gk) + '</div>' +
+    '<div class="meta"><span>' + esc(st.length ? clean(st[0].name) + ' ↔ ' + clean(st[st.length - 1].name) : '') + '</span></div>' +
+    '<div class="meta"><span>' + esc(tn('trains', list.length)) + '</span>' + pctHtml(list) + '</div></div>';
+}
+function trainBadge(info){
+  return info.color == null ? '<span class="pill" style="background:var(--canceled);color:#fff">—</span>' : '<span class="pill" style="' + pillStyle(info.color) + '">' + esc(info.label) + '</span>';
+}
+function trainRow(v){
+  var d = delayInfo(v), info = trainLine(v);
+  return '<div class="trow" data-train="' + esc(String(v.id)) + '">' + trainBadge(info) +
+    '<div class="grow"><div class="dest">' + esc(clean(v.destination) || info.name) + '</div>' +
+    '<div class="small">' + (v.nextStation ? esc(tx('nextStop', { name: clean(v.nextStation) })) + ' · ' : '') + esc(tx('kmh', { n: kmh(v.speed) })) + '</div></div>' +
+    '<span class="delay" style="color:' + d.color + '">' + esc(d.text) + '</span></div>';
+}
+function noticeHtml(){ return noticeKey ? '<div class="notice">' + esc(tx(noticeKey)) + '</div>' : ''; }
+function nextStopIndex(stops, v, pos){
+  var name = clean(v.nextStation), best = -1, bestD = Infinity;
+  if (!name) return -1;
+  stops.forEach(function(s, i){ if (clean(s.name) !== name) return; var dd = dist(s.x, s.z, pos[0], pos[1]); if (dd < bestD) { bestD = dd; best = i; } });
+  return best;
+}
+function stopsHtml(stops, color, nextIdx){
+  if (!stops || !stops.length) return '<div class="empty">' + esc(tx('noStops')) + '</div>';
+  return '<ul class="stops" style="--lc:' + hex(color) + '">' + stops.map(function(s, i){
+    var cls = nextIdx < 0 ? '' : i < nextIdx ? ' past' : i === nextIdx ? ' next' : '';
+    return '<li class="stop' + cls + '" data-station="' + esc(nid(s.stationId)) + '"><span class="rl"></span><span class="name">' + esc(clean(s.name)) + '</span>' +
+      (i === nextIdx ? '<span class="tag">' + esc(tx('next')) + '</span>' : '') + '</li>';
+  }).join('') + '</ul>';
+}
+var backSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+function backBtn(){ return '<button class="iconbtn" data-back title="' + esc(tx('back')) + '" aria-label="' + esc(tx('back')) + '">' + backSvg + '</button>'; }
+function statsHtml(cells){ return '<div class="stats3">' + cells.map(function(c){ return '<div class="stat"><div class="k">' + esc(c[0]) + '</div><div class="v"' + (c[2] ? ' style="color:' + c[2] + '"' : '') + (c[3] ? ' title="' + esc(c[3]) + '"' : '') + '>' + c[1] + '</div>' + (c[4] ? '<div class="k">' + esc(c[4]) + '</div>' : '') + '</div>'; }).join('') + '</div>'; }
+
+function renderView(){
+  var view = $('view');
+  document.body.classList.toggle('has-query', !!query);
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){
+    var on = b.getAttribute('data-tab') === tab && !query;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on);
+  });
+  var html = query ? searchHtml() : detail ? detailHtml() : listHtml();
+  var old = view.querySelector('.content'), scroll = old ? old.scrollTop : 0;
+  view.innerHTML = html;
+  var neu = view.querySelector('.content');
+  if (neu) neu.scrollTop = scroll;
+  bindView(view);
+}
+
+function listHtml(){
+  var h = '<div class="content">' + noticeHtml();
+  if (tab === 'stations') {
+    var list = stationModels.filter(function(s){ return s.groups.length; });
+    h += list.length ? list.map(stationRow).join('') : '<div class="empty">' + esc(tx('noResults')) + '</div>';
+  } else if (tab === 'delays') {
+    var all = running(), on = all.filter(isOnTime).length;
+    h += '<div class="summary"><span>' + esc(tx('onTimeSummary', { a: on, b: all.length })) + '</span></div>';
+    h += '<div class="legend-inline"><span><i class="dot" style="background:var(--ontime)"></i>' + esc(tx('onTime')) + '</span><span><i class="dot" style="background:var(--late)"></i>' + esc(tx('lateMin', { n: '1–4' })) + '</span><span><i class="dot" style="background:var(--verylate)"></i>' + esc(tx('lateMin', { n: 5 })) + '</span><span><i class="dot" style="background:var(--early)"></i>' + esc(tx('earlyLegend')) + '</span><span><i class="dot" style="background:var(--canceled)"></i>' + esc(tx('canceled')) + '</span></div>';
+    var sorted = vehicles.filter(function(v){ return trainLine(v).inService || v.canceled || v.cancelled; }).slice().sort(function(a, b){
+      var ca = a.canceled || a.cancelled ? 1 : 0, cb = b.canceled || b.cancelled ? 1 : 0;
+      return cb - ca || (b.deviationMillis || 0) - (a.deviationMillis || 0);
+    });
+    h += sorted.length ? sorted.map(trainRow).join('') : '<div class="empty">' + esc(tx('noTrains')) + '</div>';
+  } else {
+    h += groupOrder.length ? groupOrder.map(routeRow).join('') : '<div class="empty">' + esc(tx('noResults')) + '</div>';
+  }
+  return h + '</div>';
+}
+
+/* ── players (/api/players): who is online, where, and the train each one rides ──
+   The server samples players once a second; in between, a player walks smoothly from the last position to the new one,
+   and a player on a train is drawn with the train. */
+var PLAYER_POLL_MS = 2000;
+var players = [], playersEnabled = true, playerSeen = {}, playerPolls = 0;
+function pollPlayers(){
+  /* When the server hides players, ask again only every 30 s. */
+  if (!playersEnabled && (++playerPolls % 15)) return;
+  MS.fetchJson(api('/api/players')).then(function(data){
+    playersEnabled = data.enabled !== false;
+    var now = performance.now(), at = data.updatedAt || Date.now(), list = data.players || [], seen = {};
+    list.forEach(function(p){
+      var old = playerSeen[p.uuid];
+      seen[p.uuid] = true;
+      if (old && old.at !== at) {
+        /* Speed on foot (or in anything else) from two samples: blocks per second to km/h. */
+        var dt = (at - old.at) / 1000;
+        p.kmh = dt > 0.2 ? Math.round(dist(p.x, p.z, old.x, old.z) / dt * 3.6) : old.kmh;
+      } else p.kmh = old ? old.kmh : 0;
+      p.from = old && old.drawn ? old.drawn : [p.x, p.z];
+      p.t = now;
+      playerSeen[p.uuid] = { x: p.x, z: p.z, at: old && old.at === at ? old.at : at, kmh: p.kmh, drawn: p.from };
+    });
+    Object.keys(playerSeen).forEach(function(u){ if (!seen[u]) delete playerSeen[u]; });
+    players = list.sort(function(a, b){ return a.name.localeCompare(b.name); });
+    if ($('locateMenu').classList.contains('open')) renderLocateMenu();
+    if (detail && (detail.type === 'player' || detail.type === 'train') || query) renderView();
+  }).catch(function(){});
+}
+function playerById(uuid){ for (var i = 0; i < players.length; i++) if (players[i].uuid === uuid) return players[i]; return null; }
+function playerVehicle(p){ return p && p.vehicle ? vehicleById(String(p.vehicle)) : null; }
+/* Where a player is drawn now: with their train, else on the way from the last sample to the new one. */
+function playerPos(p, now){
+  var v = playerVehicle(p), t = v && trains.get(v.id);
+  var pos;
+  if (t && t.drawn) pos = [t.drawn.x, t.drawn.z];
+  else {
+    var k = Math.max(0, Math.min(1, ((now || performance.now()) - p.t) / PLAYER_POLL_MS));
+    pos = [p.from[0] + (p.x - p.from[0]) * k, p.from[1] + (p.z - p.from[1]) * k];
+  }
+  if (playerSeen[p.uuid]) playerSeen[p.uuid].drawn = pos;
+  return pos;
+}
+function playerSpeed(p){ var v = playerVehicle(p); return v ? kmh(v.speed) : p.kmh || 0; }
+function playerStatus(p){
+  var v = playerVehicle(p);
+  if (!v) return tx('notOnTrain');
+  var info = trainLine(v);
+  return tx('onTrain') + ' · ' + info.name + (clean(v.destination) ? ' → ' + clean(v.destination) : '');
+}
+function drawPlayers(now){
+  if (!map.getSource('players')) return;
+  var sel = detail && detail.type === 'player' ? detail.id : null;
+  map.getSource('players').setData(fc(players.map(function(p){
+    return { type: 'Feature', properties: { uuid: p.uuid, name: p.name, riding: !!playerVehicle(p), sel: p.uuid === sel },
+      geometry: { type: 'Point', coordinates: ll.apply(null, playerPos(p, now)) } };
+  })));
+}
+function renderLocateMenu(){
+  var h = '<div class="item" data-fit>' + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>' + esc(tx('fitAll')) + '</div>';
+  h += '<hr><h6>' + esc(tx('playersOnline')) + (playersEnabled ? ' (' + players.length + ')' : '') + '</h6>';
+  if (!playersEnabled) h += '<div class="legend-note" style="padding:4px 14px 8px">' + esc(tx('playersOff')) + '</div>';
+  else if (!players.length) h += '<div class="legend-note" style="padding:4px 14px 8px">' + esc(tx('noPlayers')) + '</div>';
+  else h += players.map(function(p){
+    return '<div class="item" data-player="' + esc(p.uuid) + '"><img class="head" src="' + esc(api('/api/players/' + p.uuid + '/head.png')) + '" alt="" loading="lazy">' +
+      '<span style="min-width:0"><b style="font-weight:600">' + esc(p.name) + '</b><small style="display:block;font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px">' + esc(playerStatus(p)) + '</small></span></div>';
+  }).join('');
+  var m = $('locateMenu');
+  m.innerHTML = h;
+  var fit = m.querySelector('[data-fit]');
+  if (fit) fit.onclick = function(){ m.classList.remove('open'); fitAll(true); };
+  Array.prototype.forEach.call(m.querySelectorAll('[data-player]'), function(el){
+    el.onclick = function(){ m.classList.remove('open'); locatePlayer(el.getAttribute('data-player')); };
+  });
+}
+/* Opens a player's details and follows them. */
+function locatePlayer(uuid){
+  clearSearch();
+  setDetail({ type: 'player', id: uuid });
+  follow = true;
+  if (map.getZoom() < Z(6)) map.setZoom(Z(6));
+  renderView();
+}
+function playerPills(uuids){
+  return (uuids || []).map(function(u){ var pl = playerById(u); return pl ? '<button class="pill" style="background:var(--panel-hover);color:var(--text);border:1px solid var(--border)" data-player="' + esc(pl.uuid) + '">' + esc(pl.name) + '</button>' : ''; }).join('');
+}
+
+/* ── station timetable: MTR's arrivals at every platform of the station for the next 24 hours (/api/station-arrivals),
+   the trains that have not left their depot yet included ── */
+var ARRIVALS_MS = 15000;
+var arrivals = { station: null, list: null, offset: 0, at: 0, loading: false };
+function loadArrivals(stationId){
+  if (arrivals.loading && arrivals.station === stationId) return;
+  if (arrivals.station !== stationId) arrivals = { station: stationId, list: null, offset: 0, at: 0, loading: false };
+  arrivals.loading = true;
+  MS.fetchJson(api('/api/station-arrivals?station=' + encodeURIComponent(stationId))).then(function(data){
+    if (arrivals.station !== stationId) return;
+    arrivals.list = data.arrivals || [];
+    arrivals.offset = (data.now || Date.now()) - Date.now();
+    arrivals.at = Date.now();
+  }).catch(function(){
+    if (arrivals.station === stationId && !arrivals.list) arrivals.list = false;
+  }).then(function(){
+    if (arrivals.station !== stationId) return;
+    arrivals.loading = false;
+    if (detail && detail.type === 'station' && detail.id === stationId) renderView();
+  });
+}
+setInterval(function(){ if (detail && detail.type === 'station') loadArrivals(detail.id); }, ARRIVALS_MS);
+
+function clockText(millis){
+  var d = new Date(millis - arrivals.offset), today = new Date(Date.now());
+  var t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  if (d.toDateString() === today.toDateString()) return t;
+  var day = '';
+  try { day = d.toLocaleDateString(T.lang, { weekday: 'short' }); } catch (e) {}
+  return day + ' ' + t;
+}
+function arrivalRow(a){
+  var serverNow = Date.now() + arrivals.offset, mins = Math.round((a.arrival - serverNow) / 60000);
+  var when = mins <= 0 ? tx('arrNow') : mins < 60 ? tx('inMin', { n: mins }) : mins % 60 ? tx('inHours', { h: Math.floor(mins / 60), m: mins % 60 }) : tx('inHoursOnly', { h: mins / 60 });
+  var gk = routeGroup[nid(a.routeId)], g = groups[gk];
+  var color = a.routeColor != null ? a.routeColor : g ? g.color : 0x888888;
+  var label = clean(a.routeNumber) || (g ? g.number : '') || shortName(clean(a.routeName));
+  var status;
+  if (!a.realtime) status = '<span class="delay sched">' + esc(tx('scheduled')) + '</span>';
+  else { var d = delayInfo({ deviationMillis: a.deviation }); status = '<span class="delay" style="color:' + d.color + '">' + esc(d.text) + '</span>'; }
+  var sub = [clean(a.routeName), a.platformName ? tx('platformN', { n: a.platformName }) : '', a.terminating ? tx('terminates') : ''].filter(Boolean).join(' · ');
+  return '<div class="trow"' + (gk ? ' data-line="' + esc(gk) + '"' : '') + '><div class="tm"><b>' + esc(clockText(a.arrival)) + '</b><small>' + esc(when) + '</small></div>' +
+    '<span class="pill" style="' + pillStyle(color) + '">' + esc(label) + '</span>' +
+    '<div class="grow"><div class="dest">' + esc(clean(a.destination) || clean(a.routeName) || '—') + '</div><div class="small">' + esc(sub) + '</div></div>' + status + '</div>';
+}
+function arrivalsHtml(s){
+  if (arrivals.station !== s.id || (arrivals.list == null && !arrivals.loading)) loadArrivals(s.id);
+  var list = arrivals.station === s.id ? arrivals.list : null;
+  var h = '<div class="group-title">' + esc(tx('arrivalsTitle')) + '</div>';
+  if (list == null) return h + '<div class="empty">' + esc(tx('arrivalsLoading')) + '</div>';
+  if (list === false) {
+    /* No timetable from the server: the trains whose next stop is this station. */
+    var incoming = running().filter(function(v){ return clean(v.nextStation) === s.name; })
+      .sort(function(a, b){ var pa = trainPos(a), pb = trainPos(b); return dist(pa[0], pa[1], s.x, s.z) - dist(pb[0], pb[1], s.x, s.z); });
+    return '<div class="group-title">' + esc(tx('headingHere')) + '</div>' + (incoming.length ? incoming.map(trainRow).join('') : '<div class="empty">' + esc(tx('noTrains')) + '</div>');
+  }
+  var serverNow = Date.now() + arrivals.offset;
+  var upcoming = list.filter(function(a){ return a.arrival >= serverNow - 60000 || a.departure >= serverNow; });
+  return h + (upcoming.length ? upcoming.map(arrivalRow).join('') : '<div class="empty">' + esc(tx('noArrivals')) + '</div>');
+}
+
+function detailHtml(){
+  var h = '';
+  if (detail.type === 'editor') return editorHtml();
+  if (detail.type === 'station') {
+    var s = stationById[detail.id];
+    if (!s) { detail = null; return listHtml(); }
+    h += '<div class="dhead">' + backBtn() + '<div class="titles"><h2>' + (s.code ? '<span class="code">' + esc(s.code) + '</span>' : '') + esc(s.name) + '</h2>' + (s.sub ? '<div class="sub">' + esc(s.sub) + '</div>' : '') +
+      '<div class="pills">' + s.groups.map(function(gk){ return groupPill(gk, true); }).join('') + '</div></div></div>';
+    h += '<div class="content">' + noticeHtml() + '<div class="summary"><span>' + esc(tn('routesCount', s.groups.length)) + '</span>' + pctHtml(trainsOf(s.groups)) + '</div>' +
+      arrivalsHtml(s) + '</div>';
+    h += '<div class="actions"><button class="btn" data-copy="' + esc(stationTp(s)) + '">' + esc(tx('copyCoords')) + '</button></div>';
+  } else if (detail.type === 'line') {
+    var g = groups[detail.id];
+    if (!g) { detail = null; return listHtml(); }
+    var onLine = trainsOf([detail.id]), late = onLine.filter(function(v){ return !isOnTime(v); }).length, st = g.stops || [];
+    h += '<div class="dhead">' + backBtn() + '<div class="titles"><div class="pills" style="margin:0 0 6px">' + groupPill(detail.id) + '</div>' +
+      '<div class="sub">' + esc(st.length ? clean(st[0].name) + ' ↔ ' + clean(st[st.length - 1].name) : '') + '</div></div></div>';
+    h += statsHtml([[tx('trainsCol'), onLine.length], [tx('delayedCol'), late, late ? 'var(--late)' : 'var(--ontime)'], [tx('stopsCol'), st.length]]);
+    h += '<div class="content">' + noticeHtml() + '<div class="group-title">' + esc(tx('inService')) + '</div>' +
+      (onLine.length ? onLine.map(trainRow).join('') : '<div class="empty">' + esc(tx('noTrains')) + '</div>') +
+      '<div class="group-title">' + esc(tx('stopsTitle')) + '</div>' + stopsHtml(st, g.color, -1) + '</div>';
+  } else if (detail.type === 'player') {
+    var pl = playerById(detail.id);
+    if (!pl) { detail = null; follow = false; return listHtml(); }
+    var pv = playerVehicle(pl), pinfo = pv ? trainLine(pv) : null;
+    h += '<div class="dhead">' + backBtn() + '<div class="titles"><h2><img class="head" style="width:24px;height:24px;margin-right:6px" src="' + esc(api('/api/players/' + pl.uuid + '/head.png')) + '" alt="">' + esc(pl.name) + '</h2><div class="sub">' + esc(playerStatus(pl)) + '</div>' +
+      (pv ? '<div class="pills">' + trainBadge(pinfo) + '</div>' : '') + '</div></div>';
+    if (pv) {
+      var pd = delayInfo(pv);
+      h += statsHtml([[tx('status'), esc(pd.text), pd.color], [tx('nextStopTitle'), esc(clean(pv.nextStation) || '—'), null, clean(pv.nextStation)], [tx('speed'), tx('kmh', { n: kmh(pv.speed) })]]);
+    } else {
+      h += statsHtml([[tx('position'), Math.round(pl.x) + ', ' + Math.round(pl.z)], [tx('height'), Math.round(pl.y)], [tx('speed'), tx('kmh', { n: pl.kmh || 0 })]]);
+    }
+    h += '<div class="content">';
+    if (pv) {
+      var proute = linesData.filter(function(l){ return l.id === nid(pv.routeId); })[0], pstops = proute ? proute.stops : [];
+      h += '<div class="group-title">' + esc(tx('onTrain')) + '</div>' + trainRow(pv) +
+        '<div class="group-title">' + esc(tx('route')) + '</div>' + stopsHtml(pstops, pinfo.color == null ? 0x888888 : pinfo.color, nextStopIndex(pstops, pv, trainPos(pv)));
+    }
+    h += '</div><div class="actions"><button class="btn' + (follow ? ' on' : '') + '" data-follow>' + esc(follow ? tx('followingPlayer') : tx('followPlayer')) + '</button>' +
+      (pv ? '<button class="btn" data-train="' + esc(String(pv.id)) + '">' + esc(tx('viewTrain')) + '</button>' : '') + '</div>';
+  } else {
+    var v = vehicleById(detail.id);
+    if (!v) { detail = null; follow = false; return listHtml(); }
+    var d = delayInfo(v), info = trainLine(v), route = linesData.filter(function(l){ return l.id === nid(v.routeId); })[0];
+    var stops = route ? route.stops : [], idx = nextStopIndex(stops, v, trainPos(v)), gk = trainGroup(v);
+    h += '<div class="dhead">' + backBtn() + '<div class="titles"><div class="pills" style="margin:0 0 6px">' + trainBadge(info) + '</div>' +
+      '<h2>' + (info.inService ? '→ ' + esc(clean(v.destination) || '—') : esc(info.name)) + '</h2>' +
+      '<div class="sub">' + esc(info.inService ? info.name : tx('toFirstStop')) + '</div></div></div>';
+    h += statsHtml([[tx('status'), esc(d.text), d.color], [tx('nextStopTitle'), esc(clean(v.nextStation) || '—'), null, clean(v.nextStation)],
+      [tx('speed'), tx('kmh', { n: kmh(v.speed) }), null, null, v.speedLimitKmh > 0 ? tx('speedLimit', { n: v.speedLimitKmh }) : '']]);
+    var aboard = playerPills(v.riders);
+    h += '<div class="content">' + noticeHtml() + (aboard ? '<div class="group-title">' + esc(tx('onBoard')) + '</div><div class="pills" style="padding:2px 14px 6px">' + aboard + '</div>' : '') +
+      '<div class="group-title">' + esc(tx('route')) + '</div>' + stopsHtml(stops, info.color == null ? 0x888888 : info.color, idx) + '</div>';
+    h += '<div class="actions"><button class="btn' + (follow ? ' on' : '') + '" data-follow>' + esc(follow ? tx('following') : tx('follow')) + '</button>' +
+      (gk ? '<button class="btn" data-line="' + esc(gk) + '">' + esc(tx('viewLine')) + '</button>' : '') +
+      '<button class="btn" data-copy-train="' + esc(String(v.id)) + '">' + esc(tx('copyCoords')) + '</button></div>';
+  }
+  return h;
+}
+
+/* Search: stations, lines, trains and map.yaml railways. */
+function searchHtml(){
+  var q = query.toLowerCase(), h = '<div class="content">';
+  /* Stations by name or code; an exact code comes first, then codes starting with the search. */
+  var st = stationModels.filter(function(s){ return s.full.toLowerCase().indexOf(q) >= 0 || (s.code && s.code.toLowerCase().indexOf(q) === 0); });
+  var codeRank = function(s){ var c = (s.code || '').toLowerCase(); return c === q ? 0 : c && c.indexOf(q) === 0 ? 1 : 2; };
+  st = st.map(function(s, i){ return { s: s, i: i }; }).sort(function(a, b){ return codeRank(a.s) - codeRank(b.s) || a.i - b.i; }).map(function(o){ return o.s; });
+  var ln = groupOrder.filter(function(gk){ var g = groups[gk]; return (g.name + ' ' + g.sub + ' ' + g.number).toLowerCase().indexOf(q) >= 0; });
+  var tr = running().filter(function(v){ return (String(v.lineName || '') + ' ' + String(v.lineNumber || '') + ' ' + String(v.destination || '')).toLowerCase().indexOf(q) >= 0; });
+  var rw = railwayDefs.map(function(d, i){ return { d: d, i: i }; }).filter(function(o){ return String(o.d.name || '').toLowerCase().indexOf(q) >= 0; });
+  if (st.length) h += '<div class="group-title">' + esc(tx('tabStations')) + '</div>' + st.slice(0, 30).map(stationRow).join('');
+  if (ln.length) h += '<div class="group-title">' + esc(tx('tabRoutes')) + '</div>' + ln.slice(0, 30).map(routeRow).join('');
+  if (tr.length) h += '<div class="group-title">' + esc(tx('trainsCol')) + '</div>' + tr.slice(0, 30).map(trainRow).join('');
+  var pls = players.filter(function(p){ return p.name.toLowerCase().indexOf(q) >= 0; });
+  if (pls.length) h += '<div class="group-title">' + esc(tx('layerPlayers')) + '</div>' + pls.slice(0, 30).map(function(p){
+    return '<div class="row" data-player="' + esc(p.uuid) + '" style="--stripe:var(--text3)"><div class="ttl">' + esc(p.name) + '</div><div class="meta"><span>' + esc(playerStatus(p)) + '</span></div></div>';
+  }).join('');
+  if (rw.length) h += '<div class="group-title">' + esc(tx('kindRailway')) + '</div>' + rw.slice(0, 30).map(function(o){
+    return '<div class="row" data-railway="' + o.i + '" style="--stripe:' + esc(((o.d.properties || {}).color) || 'var(--text3)') + '"><div class="ttl">' + esc(o.d.name) + '</div></div>';
+  }).join('');
+  if (!st.length && !ln.length && !tr.length && !rw.length && !pls.length) h += '<div class="empty">' + esc(tx('noResults')) + '</div>';
+  return h + '</div>';
+}
+/* Where a map.yaml railway is: its area, its routes' stops, its track IDs (asked from the server, as the tiles of
+   those rails may not be loaded) and the rails on screen it matches. */
+function showRailway(def){
+  var m = def.match || {}, pts = [];
+  if (m.area) pts.push({ x: m.area.x1, z: m.area.z1 }, { x: m.area.x2, z: m.area.z2 });
+  (m.routeIds || []).forEach(function(id){ var l = linesData.filter(function(x){ return x.id === nid(id); })[0]; if (l) (l.stops || []).forEach(function(s){ pts.push(s); }); });
+  Object.keys(railById).forEach(function(id){ if (defsByRail[id] === def) railById[id].curvePoints.forEach(function(p){ pts.push(p); }); });
+  var ids = (m.trackIds || []).map(String);
+  if (!ids.length) { fitPoints(pts); return; }
+  MS.fetchJson(api('/api/rail-tiles/bounds?ids=' + encodeURIComponent(ids.slice(0, 400).join(',')))).then(function(r){
+    if (r && r.bounds) pts.push({ x: r.bounds[0], z: r.bounds[1] }, { x: r.bounds[2], z: r.bounds[3] });
+  }).catch(function(){}).then(function(){ fitPoints(pts); });
+}
+
+function clearSearch(){ query = ''; $('search').value = ''; $('searchBox').classList.remove('has-text'); }
+function bindView(view){
+  Array.prototype.forEach.call(view.querySelectorAll('[data-station]'), function(el){
+    el.onclick = function(e){ e.stopPropagation(); clearSearch(); setDetail({ type: 'station', id: el.getAttribute('data-station') }); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-line]'), function(el){
+    el.onclick = function(e){ e.stopPropagation(); clearSearch(); setDetail({ type: 'line', id: el.getAttribute('data-line') }); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-train]'), function(el){
+    el.onclick = function(e){ e.stopPropagation(); clearSearch(); setDetail({ type: 'train', id: el.getAttribute('data-train') }); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-railway]'), function(el){
+    el.onclick = function(e){ e.stopPropagation(); var d = railwayDefs[Number(el.getAttribute('data-railway'))]; clearSearch(); renderView(); if (d) showRailway(d); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-player]'), function(el){
+    el.onclick = function(e){ e.stopPropagation(); locatePlayer(el.getAttribute('data-player')); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-copy]'), function(el){ el.onclick = function(){ copyText(el.getAttribute('data-copy')); }; });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-copy-train]'), function(el){ el.onclick = function(){ copyText(trainTp(el.getAttribute('data-copy-train'))); }; });
+  if (detail && detail.type === 'editor') bindEditor(view);
+  var back = view.querySelector('[data-back]');
+  if (back) back.onclick = function(){ setDetail(null); };
+  var fb = view.querySelector('[data-follow]');
+  if (fb) fb.onclick = function(){ follow = !follow; if (follow && map.getZoom() < Z(6)) map.setZoom(Z(6)); renderView(); };
+}
+
+/* ── map editor (/magic auth) ──
+   Select rails (click) or an area (Shift-drag, or "Select area") and give them values of a category of
+   config/MAGIC/system/ (electrification, gauge, usage, operator, ...). Each save adds or changes one section of that
+   category's file on the server, which checks the editor's permission every time and keeps a backup. */
+var editor = { auth: null, on: false, ids: {}, area: null, cat: null, index: -1, form: {}, name: '', applyTo: 'rails', touched: false, msg: null, picking: false, extra: [], defForm: null };
+var ED_SCHEMAS = {
+  electrification: [{ k: 'electrified', options: ['contact_line', 'rail', '4th_rail', 'ground-level_power_supply', 'no'] }, { k: 'voltage', num: true }, { k: 'frequency', num: true }],
+  gauge: [{ k: 'gauge', num: true }],
+  usage: [{ k: 'railway', options: ['rail', 'light_rail', 'subway', 'tram', 'narrow_gauge', 'monorail', 'funicular', 'miniature'] }, { k: 'usage', options: ['main', 'branch', 'industrial', 'military', 'tourism', 'test'] }],
+  operator: [{ k: 'operator' }, { k: 'operatorShort' }, { k: 'ref' }]
+};
+function edLabel(k){ var t = tx('f_' + k); return t === 'f_' + k ? k : t; }
+function edCategories(){ return Object.keys((systemData && systemData.categories) || {}).sort(); }
+function edFields(cat){
+  var fields = (ED_SCHEMAS[cat] || []).slice(), known = {};
+  fields.forEach(function(f){ known[f.k] = true; });
+  var c = ((systemData && systemData.categories) || {})[cat] || {};
+  var add = function(k, v){ if (!known[k] && k.charAt(0) !== '_') { known[k] = true; fields.push({ k: k, num: typeof v === 'number' }); } };
+  Object.keys(c['default'] || {}).forEach(function(k){ add(k, c['default'][k]); });
+  (c.sections || []).forEach(function(sec){ Object.keys(sec.values || {}).forEach(function(k){ add(k, sec.values[k]); }); });
+  editor.extra.forEach(function(k){ add(k, ''); });
+  return fields;
+}
+function edSelIds(){ return Object.keys(editor.ids); }
+/* The values of one category on the selected rails (that are loaded): per field, the single value or "mixed". */
+function edCurrent(cat){
+  var rails = edSelIds().map(function(id){ return railById[id]; }).filter(Boolean), out = {};
+  if (!rails.length || !systemData || !systemData.categories[cat]) return out;
+  var one = {}; one[cat] = systemData.categories[cat];
+  var vals = MS.systemValues(rails, { categories: one }, railRoutes);
+  edFields(cat).forEach(function(f){
+    var seen = {}, list = [];
+    rails.forEach(function(r){ var v = ((vals[r.id] || {}).values || {})[f.k]; var key = v == null ? '' : String(v); if (!(key in seen)) { seen[key] = true; list.push(v); } });
+    out[f.k] = list.length === 1 ? list[0] : { mixed: true };
+  });
+  return out;
+}
+function edPost(action, body){
+  return fetch(api('/api/editor/' + action), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
+}
+function edLoadAuth(){
+  return MS.fetchJson('/api/auth/me').then(function(r){ editor.auth = r; }).catch(function(){ editor.auth = null; }).then(function(){ if (editor.on) renderView(); });
+}
+function edSignIn(token){
+  return edPost('login', { token: token }).then(function(){ editor.msg = null; return edLoadAuth(); }).catch(function(e){ editor.msg = { err: true, text: e.message }; renderView(); });
+}
+function openEditor(){
+  editor.on = true;
+  document.body.classList.add('editing');
+  $('editBtn').classList.add('on');
+  if (map.boxZoom) map.boxZoom.disable();
+  if (!editor.cat || edCategories().indexOf(editor.cat) < 0) editor.cat = edCategories()[0] || 'electrification';
+  clearSearch();
+  setDetail({ type: 'editor' });
+  drawEditSel();
+}
+function closeEditor(){
+  editor.on = false; editor.picking = false;
+  document.body.classList.remove('editing');
+  $('editBtn').classList.remove('on');
+  if (map.boxZoom) map.boxZoom.enable();
+  if (detail && detail.type === 'editor') setDetail(null);
+  drawEditSel();
+}
+function edSetSelection(ids, area){
+  editor.ids = {};
+  (ids || []).forEach(function(id){ editor.ids[id] = true; });
+  editor.area = area || null;
+  if (!editor.touched && editor.index < 0) edPrefill();
+  drawEditSel();
+  renderView();
+}
+/* A new section starts with the values the selection has now, where they are the same on every rail. */
+function edPrefill(){
+  var cur = edCurrent(editor.cat);
+  editor.form = {};
+  Object.keys(cur).forEach(function(k){ if (cur[k] != null && !(cur[k] && cur[k].mixed)) editor.form[k] = cur[k]; });
+}
+function edResetForm(){ editor.index = -1; editor.name = ''; editor.touched = false; editor.applyTo = editor.area ? 'area' : 'rails'; edPrefill(); }
+function drawEditSel(){
+  if (!map.getSource('edit')) return;
+  var feats = [];
+  if (editor.on) {
+    edSelIds().forEach(function(id){
+      var r = railById[id];
+      if (r && r.curvePoints.length > 1) feats.push({ type: 'Feature', properties: { kind: 'rail' }, geometry: { type: 'LineString', coordinates: r.curvePoints.map(function(q){ return ll(q.x, q.z); }) } });
+    });
+    var a = editor.area;
+    if (a) feats.push({ type: 'Feature', properties: { kind: 'area' }, geometry: { type: 'Polygon', coordinates: [[ll(a.x1, a.z1), ll(a.x2, a.z1), ll(a.x2, a.z2), ll(a.x1, a.z2), ll(a.x1, a.z1)]] } });
+  }
+  map.getSource('edit').setData(fc(feats));
+}
+function edApply(d){
+  systemData = d; resetMatches(); scheduleRailDraw(); showWarnings();
+  editor.msg = { text: tx('edSaved') };
+  renderView();
+}
+function edFail(e){ editor.msg = { err: true, text: tx('edError', { e: e.message }) }; renderView(); }
+function edValues(fields, form){
+  var values = {};
+  fields.forEach(function(f){
+    var v = form[f.k];
+    if (v == null || v === '') return;
+    if (f.num || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()))) { var n = Number(v); if (isFinite(n)) { values[f.k] = n; return; } }
+    values[f.k] = typeof v === 'string' ? v.trim() : v;
+  });
+  return values;
+}
+function edSave(){
+  var ids = edSelIds(), cat = editor.cat;
+  if (!editor.name.trim()) { editor.msg = { err: true, text: tx('edNoName') }; renderView(); return; }
+  var match = { trackIds: [], routeIds: [], area: null };
+  if (editor.index >= 0) match.routeIds = ((((systemData.categories[cat] || {}).sections || [])[editor.index] || {}).match || {}).routeIds || [];
+  if (editor.applyTo === 'area' && editor.area) match.area = editor.area; else match.trackIds = ids;
+  if (!match.area && !match.trackIds.length && !match.routeIds.length) { editor.msg = { err: true, text: tx('edNeedSel') }; renderView(); return; }
+  edPost('section', { category: cat, index: editor.index, section: { name: editor.name.trim(), match: match, values: edValues(edFields(cat), editor.form) } })
+    .then(function(d){ edResetForm(); edApply(d); }).catch(edFail);
+}
+function edShowSection(sec, andEdit, index){
+  var m = sec.match || {};
+  edSetSelection(m.trackIds || [], m.area || null);
+  if (andEdit) {
+    editor.index = index; editor.name = sec.name || ''; editor.form = JSON.parse(JSON.stringify(sec.values || {})); editor.touched = true;
+    editor.applyTo = m.area && !(m.trackIds || []).length ? 'area' : 'rails';
+    renderView();
+  }
+  var pts = [];
+  if (m.area) pts.push({ x: m.area.x1, z: m.area.z1 }, { x: m.area.x2, z: m.area.z2 });
+  var ids = (m.trackIds || []).slice(0, 400);
+  if (!ids.length) { if (pts.length) fitPoints(pts); return; }
+  MS.fetchJson(api('/api/rail-tiles/bounds?ids=' + encodeURIComponent(ids.join(',')))).then(function(r){
+    if (r && r.bounds) pts.push({ x: r.bounds[0], z: r.bounds[1] }, { x: r.bounds[2], z: r.bounds[3] });
+  }).catch(function(){}).then(function(){ if (pts.length) fitPoints(pts); });
+}
+function edFieldHtml(f, value, prefix){
+  var id = prefix + f.k, v = value == null ? '' : String(value);
+  var input = f.options
+    ? '<select data-ed="' + esc(prefix) + '" data-k="' + esc(f.k) + '" id="' + esc(id) + '"><option value="">—</option>' + f.options.map(function(o){
+      /* The line types show in the viewer's language; the raw value (what map-style.yaml rules use) follows it. */
+      var shown = RAIL_VALUE_KEYS[f.k] ? railValueLabel(f.k, o) : o;
+      return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(shown === o ? o : shown + ' · ' + o) + '</option>';
+    }).join('') +
+      (v && f.options.indexOf(v) < 0 ? '<option selected>' + esc(v) + '</option>' : '') + '</select>'
+    : '<input data-ed="' + esc(prefix) + '" data-k="' + esc(f.k) + '" id="' + esc(id) + '" ' + (f.num ? 'inputmode="decimal" ' : '') + 'value="' + esc(v) + '">';
+  return '<div class="edf"><label for="' + esc(id) + '">' + esc(edLabel(f.k)) + '</label>' + input + '</div>';
+}
+function edValueText(v){ return v == null ? tx('edUnset') : v.mixed ? tx('edMixed') : String(v); }
+function edMatchText(m){
+  m = m || {};
+  var parts = [];
+  if ((m.trackIds || []).length) parts.push(tx('edRails', { n: m.trackIds.length }));
+  if ((m.routeIds || []).length) parts.push(tx('edRoutes', { n: m.routeIds.length }));
+  if (m.area) parts.push(tx('edAreaShort'));
+  return parts.join(' · ') || tx('edNoMatch');
+}
+function editorHtml(){
+  var h = '<div class="dhead"><button class="iconbtn" data-ed-close title="' + esc(tx('close')) + '" aria-label="' + esc(tx('close')) + '">' + backSvg + '</button><div class="titles"><h2>' + esc(tx('edTitle')) + '</h2>';
+  var auth = editor.auth;
+  if (auth && auth.ok) h += '<div class="sub">' + esc(tx('edSignedIn', { name: auth.username })) + '</div>';
+  h += '</div></div><div class="content">';
+  if (editor.msg) h += '<div class="notice" style="' + (editor.msg.err ? '' : 'background:var(--accent-soft);color:var(--text)') + '">' + esc(editor.msg.text) + '</div>';
+  if (!auth || !auth.ok) {
+    return h + '<div class="group-title">' + esc(tx('edSignIn')) + '</div><div class="empty" style="padding-top:4px">' + esc(tx('edTokenHint')) + '</div>' +
+      '<div class="edf"><input id="edToken" placeholder="' + esc(tx('edTokenPh')) + '" autocomplete="off"></div><div class="edbtns"><button class="btn on" data-ed-signin>' + esc(tx('edSignInBtn')) + '</button></div></div>';
+  }
+  if (!auth.canEdit) return h + '<div class="empty">' + esc(tx('edNotAllowed')) + '</div></div>';
+
+  var ids = edSelIds(), cat = editor.cat, fields = edFields(cat), cur = edCurrent(cat), a = editor.area;
+  h += '<div class="group-title">' + esc(tx('edSelection')) + '</div><div class="summary" style="padding-top:2px">';
+  h += ids.length || a ? '<span>' + esc(tn('edSelected', ids.length)) + '</span>' + (a ? '<span>' + esc(tx('edArea', { a: a.x1 + ', ' + a.z1 + ' → ' + a.x2 + ', ' + a.z2 })) + '</span>' : '') : '<span>' + esc(tx('edNone')) + '</span>';
+  h += '</div><div class="edbtns"><button class="btn' + (editor.picking ? ' on' : '') + '" data-ed-pick>' + esc(editor.picking ? tx('edPicking') : tx('edSelectArea')) + '</button><button class="btn" data-ed-clear>' + esc(tx('edClear')) + '</button></div>';
+
+  h += '<div class="group-title">' + esc(tx('edCategory')) + '</div><div class="edf"><select id="edCat">' + edCategories().map(function(c){ return '<option' + (c === cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>';
+  if (ids.length) {
+    h += '<div class="legend-note" style="padding:2px 14px 4px">' + esc(tx('edCurrent')) + ': ' + fields.map(function(f){ return esc(edLabel(f.k)) + ' <b>' + esc(edValueText(cur[f.k])) + '</b>'; }).join(' · ') + '</div>';
+  }
+  h += '<div class="group-title">' + esc(editor.index >= 0 ? tx('edEditing', { n: editor.name }) : tx('edSave')) + '</div>';
+  h += '<div class="edf"><label for="edName">' + esc(tx('edName')) + '</label><input id="edName" value="' + esc(editor.name) + '"></div>';
+  h += fields.map(function(f){ return edFieldHtml(f, editor.form[f.k], 'f-'); }).join('');
+  h += '<div class="edf edrow"><input id="edNewField" placeholder="' + esc(tx('edFieldName')) + '"><button class="btn" data-ed-addfield>' + esc(tx('edAddField')) + '</button></div>';
+  h += '<div class="edf"><label>' + esc(tx('edApplyTo')) + '</label>' +
+    '<label class="edradio"><input type="radio" name="edApply" value="rails"' + (editor.applyTo !== 'area' ? ' checked' : '') + '> ' + esc(tx('edApplyRails', { n: ids.length })) + '</label>' +
+    (a ? '<label class="edradio"><input type="radio" name="edApply" value="area"' + (editor.applyTo === 'area' ? ' checked' : '') + '> ' + esc(tx('edApplyArea')) + '</label>' : '') + '</div>';
+  h += '<div class="edbtns"><button class="btn on" data-ed-save>' + esc(editor.index >= 0 ? tx('edSaveChanges') : tx('edSave')) + '</button>' +
+    (editor.index >= 0 ? '<button class="btn" data-ed-cancel>' + esc(tx('edCancel')) + '</button>' : '') + '</div>';
+  h += '<div class="legend-note" style="padding:0 14px 6px">' + esc(tx('edPriority')) + '</div>';
+
+  var c = ((systemData && systemData.categories) || {})[cat] || {}, secs = c.sections || [];
+  h += '<div class="group-title">' + esc(tx('edSections', { c: cat })) + '</div>';
+  h += secs.length ? secs.map(function(sec, i){
+    var vals = Object.keys(sec.values || {}).map(function(k){ return edLabel(k) + ': ' + sec.values[k]; }).join(' · ');
+    return '<div class="row' + (i === editor.index ? ' on' : '') + '" style="--stripe:' + (i === editor.index ? 'var(--accent)' : 'var(--border)') + ';cursor:default"><div class="ttl">' + esc(sec.name || '—') + '</div>' +
+      '<div class="meta"><span>' + esc(vals) + '</span></div><div class="meta"><span>' + esc(edMatchText(sec.match)) + '</span>' + (sec._editedBy ? '<span>' + esc(tx('edBy', { n: sec._editedBy })) + '</span>' : '') + '</div>' +
+      '<div class="pills"><button class="pill edp" data-ed-show="' + i + '">' + esc(tx('edShow')) + '</button><button class="pill edp" data-ed-edit="' + i + '">' + esc(tx('edEdit')) + '</button><button class="pill edp" data-ed-del="' + i + '">' + esc(tx('edDelete')) + '</button></div></div>';
+  }).join('') : '<div class="empty">' + esc(tx('edNoSections')) + '</div>';
+
+  if (!editor.defForm || editor.defForm.cat !== cat) editor.defForm = { cat: cat, form: JSON.parse(JSON.stringify(c['default'] || {})) };
+  h += '<div class="group-title">' + esc(tx('edDefault')) + '</div>' + fields.map(function(f){ return edFieldHtml(f, editor.defForm.form[f.k], 'd-'); }).join('') +
+    '<div class="edbtns"><button class="btn" data-ed-savedefault>' + esc(tx('edSaveDefault')) + '</button></div>';
+  return h + '</div>';
+}
+function bindEditor(view){
+  var q = function(sel){ return view.querySelector(sel); }, all = function(sel, fn){ Array.prototype.forEach.call(view.querySelectorAll(sel), fn); };
+  var close = q('[data-ed-close]'); if (close) close.onclick = closeEditor;
+  var signin = q('[data-ed-signin]'); if (signin) signin.onclick = function(){ edSignIn($('edToken').value); };
+  var pick = q('[data-ed-pick]'); if (pick) pick.onclick = function(){ editor.picking = !editor.picking; renderView(); };
+  var clear = q('[data-ed-clear]'); if (clear) clear.onclick = function(){ edSetSelection([], null); };
+  var cat = q('#edCat'); if (cat) cat.onchange = function(){ editor.cat = cat.value; editor.extra = []; edResetForm(); renderView(); };
+  var name = q('#edName'); if (name) name.oninput = function(){ editor.name = name.value; editor.touched = true; };
+  all('[data-ed]', function(el){
+    var update = function(){ var target = el.getAttribute('data-ed') === 'd-' ? editor.defForm.form : editor.form; target[el.getAttribute('data-k')] = el.value; if (el.getAttribute('data-ed') === 'f-') editor.touched = true; };
+    el.oninput = update; el.onchange = update;
+  });
+  var addf = q('[data-ed-addfield]'); if (addf) addf.onclick = function(){ var k = ($('edNewField').value || '').trim(); if (/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)) { editor.extra.push(k); renderView(); } };
+  all('input[name=edApply]', function(el){ el.onchange = function(){ editor.applyTo = el.value; }; });
+  var saveb = q('[data-ed-save]'); if (saveb) saveb.onclick = edSave;
+  var cancel = q('[data-ed-cancel]'); if (cancel) cancel.onclick = function(){ edResetForm(); renderView(); };
+  var secs = function(){ return ((((systemData || {}).categories || {})[editor.cat]) || {}).sections || []; };
+  all('[data-ed-show]', function(el){ el.onclick = function(){ edShowSection(secs()[+el.getAttribute('data-ed-show')], false); }; });
+  all('[data-ed-edit]', function(el){ el.onclick = function(){ var i = +el.getAttribute('data-ed-edit'); edShowSection(secs()[i], true, i); }; });
+  all('[data-ed-del]', function(el){ el.onclick = function(){
+    var i = +el.getAttribute('data-ed-del'), sec = secs()[i];
+    if (!sec || !confirm(tx('edDeleteConfirm', { n: sec.name || '—' }))) return;
+    edPost('section/delete', { category: editor.cat, index: i }).then(function(d){ if (editor.index === i) edResetForm(); edApply(d); }).catch(edFail);
+  }; });
+  var sd = q('[data-ed-savedefault]'); if (sd) sd.onclick = function(){
+    edPost('default', { category: editor.cat, values: edValues(edFields(editor.cat), editor.defForm.form) }).then(edApply).catch(edFail);
+  };
+}
+
+/* Area selection: Shift-drag on the map, or a plain drag after "Select area". All rails through the rectangle are
+   asked from the server, so those a far-out view leaves out are included. */
+var edDrag = null;
+function edBindMap(){
+  var box = $('edBox');
+  map.on('mousedown', function(e){
+    if (!editor.on || !(editor.picking || e.originalEvent.shiftKey) || e.originalEvent.button !== 0) return;
+    e.preventDefault();
+    map.dragPan.disable();
+    edDrag = { a: e.point, b: e.point };
+    box.style.display = 'block';
+    edDrawBox();
+  });
+  map.on('mousemove', function(e){ if (edDrag) { edDrag.b = e.point; edDrawBox(); } });
+  map.on('mouseup', function(e){
+    if (!edDrag) return;
+    var d = edDrag; edDrag = null;
+    box.style.display = 'none';
+    map.dragPan.enable();
+    editor.picking = false;
+    if (Math.abs(d.a.x - e.point.x) < 4 && Math.abs(d.a.y - e.point.y) < 4) { renderView(); return; }
+    var p = MC.toBlock(map.unproject(d.a)), q = MC.toBlock(map.unproject(e.point));
+    var area = { x1: Math.round(Math.min(p.x, q.x)), z1: Math.round(Math.min(p.z, q.z)), x2: Math.round(Math.max(p.x, q.x)), z2: Math.round(Math.max(p.z, q.z)) };
+    MS.fetchJson(api('/api/rail-tiles/area?x1=' + area.x1 + '&z1=' + area.z1 + '&x2=' + area.x2 + '&z2=' + area.z2)).then(function(r){
+      editor.applyTo = 'area';
+      edSetSelection(r.ids || [], area);
+    }).catch(function(){ edSetSelection([], area); });
+  });
+}
+function edDrawBox(){
+  var d = edDrag, box = $('edBox');
+  box.style.left = Math.min(d.a.x, d.b.x) + 'px'; box.style.top = Math.min(d.a.y, d.b.y) + 'px';
+  box.style.width = Math.abs(d.a.x - d.b.x) + 'px'; box.style.height = Math.abs(d.a.y - d.b.y) + 'px';
+}
+
 /* ── popups ── */
 var hoverPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
 var clickPopup = new maplibregl.Popup({ closeButton: true, maxWidth: '340px' });
+
+/* The window of a clicked train: it moves with the train and stays open until its ✕, a click elsewhere on the map,
+   or the train leaving the map. */
+var pinPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, anchor: 'bottom', offset: 14, maxWidth: '300px', focusAfterOpen: false });
+var hoverId = null;
+var pinned = null, trainCoords = {};
+pinPopup.on('close', function(){
+  pinned = null;
+  if (follow && !(detail && detail.type === 'player')) { follow = false; renderView(); }
+});
+function trainInfoHtml(v){
+  var info = trainLine(v), d = delayInfo(v);
+  return '<div class="pop-title"><span class="color-marker" style="background:' + (info.color == null ? 'var(--canceled)' : hex(info.color)) + '"></span>' + esc(info.name) + '</div>' +
+    dl([[tx('pTo'), esc(clean(v.destination))], [tx('next'), esc(clean(v.nextStation))], [tx('status'), '<span style="color:' + d.color + '">' + esc(d.text) + '</span>'],
+      [tx('speed'), esc(tx('kmh', { n: kmh(v.speed) }))], [tx('pService'), esc(T.cat(getRouteType(routes[nid(v.routeId)])))]]);
+}
+function pinTrain(id){
+  pinned = id;
+  renderPin();
+  if (pinned && trainCoords[id]) pinPopup.setLngLat(trainCoords[id]).addTo(map);
+}
+function unpinTrain(){ if (pinned) pinPopup.remove(); pinned = null; }
+function renderPin(){
+  if (!pinned) return;
+  var v = vehicleById(pinned);
+  if (!v) { unpinTrain(); return; }
+  pinPopup.setHTML(trainInfoHtml(v) + '<div class="pin-actions"><button class="btn copybtn" data-pin-copy>' + esc(tx('copyCoords')) + '</button>' +
+    '<button class="btn" data-pin-open>' + esc(tx('details')) + '</button></div>');
+  var el = pinPopup.getElement();
+  if (!el) return;
+  var c = el.querySelector('[data-pin-copy]'), o = el.querySelector('[data-pin-open]');
+  if (c) c.onclick = function(){ copyText(trainTp(pinned)); };
+  if (o) o.onclick = function(){ var id = pinned; setDetail({ type: 'train', id: id }); };
+}
+/* A click on the map where there is nothing: closes the train window and, on a phone, the panel. */
+function emptyMapClick(){
+  unpinTrain();
+  if (isMobile() && panelOpen && !query && !editor.on) setPanel(false);
+}
+
+/* Coordinates as a teleport command. Trains: where they are drawn, at the height of their track; stations: at
+   the centre of their area, at the player's own height. */
+function trainTp(id){
+  var v = vehicleById(id), t = trains.get(id), p = t && t.drawn;
+  if (!v) return '';
+  var x = p ? p.x : (v.position || {}).x, z = p ? p.z : (v.position || {}).z, y = (v.position || {}).y;
+  return '/tp @s ' + Math.round(x) + ' ' + (y != null && isFinite(y) ? Math.round(y) + 1 : '~') + ' ' + Math.round(z);
+}
+function stationTp(s){ return '/tp @s ' + Math.round(s.x) + ' ~ ' + Math.round(s.z); }
+/* The page is often served over plain http, where navigator.clipboard does not exist: fall back to a hidden text
+   field and execCommand, and as a last resort show the text to copy by hand. */
+function copyText(text){
+  if (!text) return;
+  var done = function(){ toast(tx('copied', { t: text })); };
+  var fallback = function(){
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+    if (ok) done(); else window.prompt(tx('copyManually'), text);
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+var toastTimer = null;
+function toast(msg){
+  var el = $('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 2200);
+}
 
 function dl(rows){
   return '<dl class="pop-list">' + rows.filter(function(r){ return r[1] !== '' && r[1] != null; }).map(function(r){ return '<dt>' + esc(r[0]) + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>';
 }
 
+/* Editor: the rails under a point of the screen. */
+function edRailsAt(pt){
+  var edLayers = ((map.__magicRailLayers || {})['rail-'] || []).filter(function(id){ return (id === 'rail-line' || /^rail-dash/.test(id)) && map.getLayer(id); }).concat(['edit-sel']);
+  return map.queryRenderedFeatures([[pt.x - 4, pt.y - 4], [pt.x + 4, pt.y + 4]], { layers: edLayers.filter(function(id){ return map.getLayer(id); }) })
+    .filter(function(f){ return f.properties && f.properties.id; });
+}
+
 function bindMapEvents(){
   map.on('mouseenter', 'vehicle-dot', function(e){
     map.getCanvas().style.cursor = 'pointer';
-    var p = e.features[0].properties;
-    var status = p.canceled ? '<span style="color:var(--late)">Cancelled</span>' : p.delayMin >= 1 ? '<span style="color:var(--late)">+' + p.delayMin + ' min</span>' : '<span style="color:var(--ontime)">On time</span>';
-    hoverPopup.setLngLat(e.features[0].geometry.coordinates).setHTML(
-      '<div class="pop-title"><span class="color-marker" style="background:' + p.color + '"></span>' + esc(p.lineName) + '</div>' +
-      dl([['To', esc(p.destination)], ['Next', esc(p.nextStation)], ['Status', status], ['Speed', p.speed + ' km/h'], ['Service', esc(p.category)]])).addTo(map);
+    var v = vehicleById(e.features[0].properties.id);
+    if (!v || String(v.id) === pinned) return;
+    hoverId = String(v.id);
+    hoverPopup.setLngLat(trainCoords[hoverId] || e.features[0].geometry.coordinates).setHTML(trainInfoHtml(v)).addTo(map);
   });
-  map.on('mouseleave', 'vehicle-dot', function(){ map.getCanvas().style.cursor = ''; hoverPopup.remove(); });
+  map.on('mouseleave', 'vehicle-dot', function(){ map.getCanvas().style.cursor = ''; hoverPopup.remove(); hoverId = null; });
+  map.on('mouseenter', 'player-head', function(){ map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'player-head', function(){ map.getCanvas().style.cursor = ''; });
+  map.on('mouseenter', 'station-dot', function(){ map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'station-dot', function(){ map.getCanvas().style.cursor = ''; });
 
   map.on('click', function(e){
+    var box = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
+    /* Editor: a click adds or removes a rail from the selection. */
+    if (editor.on && editor.auth && editor.auth.canEdit) {
+      var picked = edRailsAt(e.point);
+      if (picked.length) {
+        var rid = picked[0].properties.id, ids = edSelIds();
+        if (editor.ids[rid]) ids = ids.filter(function(x){ return x !== rid; }); else ids.push(rid);
+        if (editor.applyTo === 'area') editor.applyTo = 'rails';
+        edSetSelection(ids, editor.area);
+      }
+      return;
+    }
+    var hit = map.getLayer('player-head') ? map.queryRenderedFeatures(box, { layers: ['player-head', 'player-label'] }) : [];
+    if (hit.length && playerById(hit[0].properties.uuid)) { unpinTrain(); setDetail({ type: 'player', id: hit[0].properties.uuid }); return; }
+    /* A train: its window stays open and moves with it; on a computer its details open in the panel too. */
+    /* Trains move: a wider box, so a click just behind a fast one still takes the train and not the rail. */
+    hit = map.getLayer('vehicle-dot') ? map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['vehicle-dot', 'vehicle-label'] }) : [];
+    if (hit.length) {
+      var tid = String(hit[0].properties.id);
+      hoverPopup.remove(); hoverId = null;
+      pinTrain(tid);
+      if (!isMobile()) setDetail({ type: 'train', id: tid });
+      /* Clicking a train follows it straight away; dragging the map, the ✕ or a click elsewhere stops. */
+      follow = true;
+      renderView();
+      return;
+    }
+    hit = map.getLayer('station-dot') ? map.queryRenderedFeatures(box, { layers: ['station-dot', 'station-label'] }) : [];
+    if (hit.length && stationById[hit[0].properties.sid]) { unpinTrain(); setDetail({ type: 'station', id: hit[0].properties.sid }); return; }
+    if (isLive()) {
+      hit = map.queryRenderedFeatures(box, { layers: ['net-line'] });
+      if (hit.length && groups[hit[0].properties.gk]) { unpinTrain(); setDetail({ type: 'line', id: hit[0].properties.gk }); return; }
+      emptyMapClick();
+      return;
+    }
     var layers = ((map.__magicRailLayers || {})['rail-'] || []).filter(function(id){ return (id === 'rail-line' || /^rail-dash/.test(id)) && map.getLayer(id); });
-    if (!layers.length || !currentStyle) return;
-    var feats = map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: layers });
-    if (!feats.length) return;
-    var id = feats[0].properties.id;
-    var rail = rails.filter(function(r){ return r.id === id; })[0];
-    if (!rail) return;
-    var def = defsByRail[id], props = MS.railProps(rail, def, railRoutes), look = MS.evaluate(currentStyle, props);
-    var rows = [
-      ['Style', '<span class="color-marker" style="background:' + look.color + '"></span>' + esc(currentStyle.name || currentStyle.id)],
-      ['Railway', esc(def ? props.railway : '')], ['Usage', esc(def ? props.usage : '')],
-      ['Max speed', props.maxspeed ? esc(props.maxspeed) + ' km/h' + (def && Number(def.properties.maxspeed) > 0 ? '' : ' (MTR)') : 'none'],
-      ['Electrified', esc(def ? props.electrified : '')],
-      ['Voltage', def && props.voltage ? esc(props.voltage) + ' V' + (Number(props.frequency) > 0 ? ' ' + esc(props.frequency) + ' Hz' : ' DC') : ''],
-      ['Gauge', def && props.gauge ? esc(props.gauge) + ' mm' : ''],
-      ['Operator', esc(def ? (props.operator || props.operatorShort || '') : '')],
-      ['Ref', esc(def ? (props.ref || '') : '')],
-      ['Routes', esc(((railRoutes[id] || []).map(function(r){ var l = lines.filter(function(x){ return x.id === r; })[0]; return l ? clean(l.number) || clean(l.name) : r; })).join(', '))],
-      ['Rail ID', '<code>' + esc(id) + '</code>']
-    ];
-    clickPopup.setLngLat(e.lngLat).setHTML('<div class="pop-title">' + esc(def ? def.name : 'Rail') + '</div>' + dl(rows) +
-      (def ? '' : '<div class="pop-hint">Not in map.yaml. Add the rail ID to an entry\'s <code>trackIds</code> to set its properties.</div>')).addTo(map);
+    var feats = layers.length && currentStyle ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: layers }) : [];
+    if (!feats.length) { emptyMapClick(); return; }
+    unpinTrain();
+    showRailPopup(feats[0].properties.id, e.lngLat);
   });
 
-  map.on('move', updateScale);
-  map.on('rotate', function(){ document.getElementById('northIcon').style.transform = 'rotate(' + (-map.getBearing()) + 'deg)'; });
+  /* Editor: a right click, or a double click outside the selected area, clears the selection. A right drag still
+     rotates the map. */
+  var rightDown = null;
+  map.on('mousedown', function(e){ if (e.originalEvent.button === 2) rightDown = e.point; });
+  map.on('contextmenu', function(e){
+    if (!editor.on) return;
+    e.preventDefault();
+    var moved = rightDown && (Math.abs(rightDown.x - e.point.x) > 4 || Math.abs(rightDown.y - e.point.y) > 4);
+    rightDown = null;
+    if (!moved && (edSelIds().length || editor.area)) edSetSelection([], null);
+  });
+  map.on('dblclick', function(e){
+    if (!editor.on || !(edSelIds().length || editor.area)) return;
+    if (edRailsAt(e.point).length) return;
+    var a = editor.area, b = MC.toBlock(e.lngLat);
+    if (a && b.x >= a.x1 && b.x <= a.x2 && b.z >= a.z1 && b.z <= a.z2) return;
+    e.preventDefault();
+    edSetSelection([], null);
+  });
+
+  map.on('move', function(){ stationsDirty = true; updateScale(); });
+  window.addEventListener('resize', function(){ stationsDirty = true; });
+  map.on('dragstart', function(){ if (follow) { follow = false; renderView(); } });
+  map.on('rotate', function(){ $('northIcon').style.transform = 'rotate(' + (-map.getBearing()) + 'deg)'; });
+}
+
+function showRailPopup(id, lngLat){
+  var rail = railById[id];
+  if (!rail) return;
+  var def = defsByRail[id], sys = sysByRail[id], props = MS.railProps(rail, def, railRoutes, sys), look = MS.evaluate(currentStyle, props);
+  var sections = (sys && sys.sections) || {}, notElectric = ['no', 'none', 'false'].indexOf(String(props.electrified || '').toLowerCase()) >= 0;
+  var lineNames = (railRoutes[id] || []).map(function(r){ var g = groups[routeGroup[nid(r)]]; return g ? groupLabel(g) : r; }).filter(function(n, i, a){ return a.indexOf(n) === i; });
+  var rows = [
+    [tx('pStyle'), '<span class="color-marker" style="background:' + look.color + '"></span>' + esc(styleName(currentStyle))],
+    [tx('pRailway'), esc(props.railway ? railValueLabel('railway', props.railway) : '')], [tx('pUsage'), esc(props.usage ? railValueLabel('usage', props.usage) : '')],
+    [tx('pMaxSpeed'), rail.speedLimit1 || rail.speedLimit2 ? esc(speedText(rail)) : tx('pNone')],
+    [tx('pLength'), rail.length ? Math.round(rail.length) + ' m' : ''],
+    [tx('pElectrified'), esc(props.electrified == null ? '' : props.electrified)],
+    [tx('pVoltage'), !notElectric && props.voltage ? esc(props.voltage) + ' V' + (Number(props.frequency) > 0 ? ' ' + esc(props.frequency) + ' Hz' : ' DC') : ''],
+    [tx('pGauge'), props.gauge ? esc(props.gauge) + ' mm' : ''],
+    [tx('pOperator'), esc(props.operator || props.operatorShort || '')],
+    [tx('pRef'), esc(props.ref || '')],
+    [tx('pSections'), esc(Object.keys(sections).map(function(c){ return c + ': ' + sections[c]; }).join(', '))],
+    [tx('pRoutes'), esc(lineNames.join(', '))],
+    [tx('pRailId'), '<code>' + esc(id) + '</code>']
+  ];
+  var title = def ? def.name : (sections.usage || sections.operator || sections.electrification || tx('rail'));
+  clickPopup.setLngLat(lngLat).setHTML('<div class="pop-title">' + esc(title) + '</div>' + dl(rows) +
+    (props.defined ? '' : '<div class="pop-hint">' + esc(tx('railHint')) + '</div>')).addTo(map);
+}
+
+/* MTR speed limits per direction, in km/h. */
+function speedText(rail){
+  var a = rail.speedLimit1 || 0, b = rail.speedLimit2 || 0;
+  if (a && b && a !== b) return tx('kmh', { n: a + ' / ' + b });
+  return tx('kmh', { n: a || b }) + (a && b ? '' : ' (' + tx('pOneWay') + ')');
 }
 
 /* Scale bar in blocks (1 block = 1 m). */
 function updateScale(){
-  var y = map.getContainer().clientHeight / 2;
-  var a = map.unproject([0, y]), b = map.unproject([100, y]);
-  var blocksPer100px = Math.abs(b.lng - a.lng) * BPD;
+  var blocksPer100px = MC.blocksPerPixel(map.getZoom()) * 100;
   var nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
-  var target = blocksPer100px, pick = nice[0];
-  for (var i = 0; i < nice.length; i++) if (nice[i] <= target) pick = nice[i];
-  var el = document.getElementById('scale');
+  var pick = nice[0];
+  for (var i = 0; i < nice.length; i++) if (nice[i] <= blocksPer100px) pick = nice[i];
+  var el = $('scale');
   el.style.width = Math.max(20, Math.round(100 * pick / blocksPer100px)) + 'px';
   el.textContent = pick >= 1000 ? (pick / 1000) + ' km' : pick + ' m';
 }
 
 function fitAll(animate){
-  var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  rails.forEach(function(r){ (r.curvePoints || []).forEach(function(p){ if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; }); });
-  if (!isFinite(x0)) return;
-  map.fitBounds([ll(x0, z1), ll(x1, z0)], { padding: { top: 70, bottom: 60, left: 60, right: 60 }, maxZoom: 9, duration: animate ? 800 : 0 });
+  var b = meta && meta.bounds;
+  if (!b) { fitPoints(stationModels); return; }
+  map.fitBounds([ll(b[0], b[3]), ll(b[2], b[1])], { padding: panelPadding(60), maxZoom: Z(9), duration: animate ? 800 : 0 });
 }
 
-/* ── search ── */
-function openModal(id){ document.getElementById(id).classList.add('open'); }
+/* ── buttons ── */
+function openModal(id){ $(id).classList.add('open'); }
 function closeModal(el){ el.classList.remove('open'); }
 Array.prototype.forEach.call(document.querySelectorAll('.backdrop'), function(b){
   b.addEventListener('click', function(e){ if (e.target === b || e.target.closest('[data-close]')) closeModal(b); });
 });
 document.addEventListener('keydown', function(e){
   if (e.key === 'Escape') Array.prototype.forEach.call(document.querySelectorAll('.backdrop.open'), closeModal);
-  if (e.key === '/' && !e.target.closest('input')) { e.preventDefault(); openSearch(); }
+  if (e.key === '/' && !e.target.closest('input,select')) { e.preventDefault(); $('search').focus(); }
 });
-
-function openSearch(){
-  openModal('searchModal');
-  var input = document.getElementById('searchInput');
-  input.value = '';
-  runSearch('');
-  setTimeout(function(){ input.focus(); }, 0);
-}
-
-function runSearch(term){
-  var t = term.trim().toLowerCase(), out = [];
-  if (t.length >= 1) {
-    stations.forEach(function(s){
-      if (String(s.name || '').toLowerCase().indexOf(t) < 0 || !s.position1) return;
-      out.push({ kind: 'Station', label: clean(s.name), x: (s.position1.x + s.position2.x) / 2, z: (s.position1.z + s.position2.z) / 2, zoom: 8 });
-    });
-    lines.forEach(function(l){
-      var hay = (String(l.name || '') + ' ' + String(l.number || '')).toLowerCase();
-      if (hay.indexOf(t) < 0 || !l.stops || !l.stops.length) return;
-      out.push({ kind: 'Line', label: clean(l.name), badge: l, bounds: l.stops });
-    });
-    railwayDefs.forEach(function(d){
-      if (String(d.name || '').toLowerCase().indexOf(t) < 0) return;
-      var pts = [];
-      rails.forEach(function(r){ if (defsByRail[r.id] === d) (r.curvePoints || []).forEach(function(p){ pts.push(p); }); });
-      if (pts.length) out.push({ kind: 'Railway', label: d.name, bounds: pts });
-    });
-  }
-  var el = document.getElementById('searchResults');
-  el.innerHTML = out.slice(0, 40).map(function(r, i){
-    var badge = r.badge ? '<span class="badge" style="background:' + hex(r.badge.color) + ';color:#fff">' + esc(clean(r.badge.number) || clean(r.badge.name).slice(0, 3)) + '</span>' : '';
-    return '<div class="result" data-i="' + i + '">' + badge + '<span>' + esc(r.label) + '</span><span class="kind">' + r.kind + '</span></div>';
-  }).join('') || (t ? '<div class="result" style="cursor:default;color:var(--text3)">No results</div>' : '');
-  Array.prototype.forEach.call(el.querySelectorAll('[data-i]'), function(row){
-    row.onclick = function(){
-      var r = out[Number(row.getAttribute('data-i'))];
-      closeModal(document.getElementById('searchModal'));
-      if (r.bounds) {
-        var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        r.bounds.forEach(function(p){ x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
-        map.fitBounds([ll(x0, z1), ll(x1, z0)], { padding: 80, maxZoom: 9 });
-      } else {
-        map.flyTo({ center: ll(r.x, r.z), zoom: Math.max(map.getZoom(), r.zoom) });
-      }
-    };
-  });
-}
-
-/* ── buttons ── */
-document.getElementById('searchBtn').onclick = openSearch;
-document.getElementById('searchInput').oninput = function(e){ runSearch(e.target.value); };
-document.getElementById('zoomIn').onclick = function(){ map.zoomIn(); };
-document.getElementById('zoomOut').onclick = function(){ map.zoomOut(); };
-document.getElementById('north').onclick = function(){ map.resetNorth(); };
-document.getElementById('fitBtn').onclick = function(){ fitAll(true); };
-document.getElementById('legendBtn').onclick = function(){ legendOpen = !legendOpen; renderLegend(); };
-document.getElementById('layersBtn').onclick = function(e){
+$('search').addEventListener('input', function(e){
+  query = e.target.value.trim();
+  $('searchBox').classList.toggle('has-text', !!e.target.value);
+  renderView();
+});
+$('search').addEventListener('keydown', function(e){ if (e.key === 'Escape') { clearSearch(); renderView(); } });
+$('clearSearch').onclick = function(){ clearSearch(); renderView(); $('search').focus(); };
+$('panelBtn').onclick = function(){ setPanel(!panelOpen); };
+/* Phones: the bar on top of the sheet (or its ✕) closes it; the search box's panel button opens it again. */
+$('sheetBar').onclick = function(){ if (query) { clearSearch(); renderView(); } setPanel(false); };
+Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.onclick = function(){ clearSearch(); setTab(b.getAttribute('data-tab')); }; });
+$('zoomIn').onclick = function(){ map.zoomIn(); };
+$('zoomOut').onclick = function(){ map.zoomOut(); };
+$('north').onclick = function(){ map.resetNorth(); };
+/* The locate button: the whole network, or a player. */
+$('fitBtn').onclick = function(e){
   e.stopPropagation();
-  var m = document.getElementById('layersMenu');
+  var m = $('locateMenu');
+  if (!m.classList.contains('open')) renderLocateMenu();
   m.classList.toggle('open');
-  document.getElementById('layersBtn').classList.toggle('on', m.classList.contains('open'));
+  $('fitBtn').classList.toggle('on', m.classList.contains('open'));
+};
+document.addEventListener('click', function(e){
+  if (!e.target.closest('#locateMenu') && !e.target.closest('#fitBtn')) { $('locateMenu').classList.remove('open'); $('fitBtn').classList.remove('on'); }
+});
+$('legendBtn').onclick = function(){ legendOpen = !legendOpen; renderLegend(); };
+$('layersBtn').onclick = function(e){
+  e.stopPropagation();
+  var m = $('layersMenu');
+  m.classList.toggle('open');
+  $('layersBtn').classList.toggle('on', m.classList.contains('open'));
 };
 document.addEventListener('click', function(e){
   if (!e.target.closest('#layersMenu') && !e.target.closest('#layersBtn')) {
-    document.getElementById('layersMenu').classList.remove('open');
-    document.getElementById('layersBtn').classList.remove('on');
+    $('layersMenu').classList.remove('open');
+    $('layersBtn').classList.remove('on');
   }
 });
 
-document.getElementById('configBtn').onclick = function(){
-  document.getElementById('bgSaturation').value = setting('bgSaturation');
-  document.getElementById('bgOpacity').value = setting('bgOpacity');
+$('configBtn').onclick = function(){
+  $('bgSaturation').value = setting('bgSaturation');
+  $('bgOpacity').value = setting('bgOpacity');
   Array.prototype.forEach.call(document.querySelectorAll('input[name=theme]'), function(r){ r.checked = r.value === setting('theme'); });
+  renderLangSelect();
   openModal('configModal');
 };
-document.getElementById('bgSaturation').oninput = function(e){ save('bgSaturation', e.target.value); applyTheme(); };
-document.getElementById('bgOpacity').oninput = function(e){ save('bgOpacity', e.target.value); applyTheme(); };
+$('bgSaturation').oninput = function(e){ save('bgSaturation', e.target.value); applyTheme(); };
+$('bgOpacity').oninput = function(e){ save('bgOpacity', e.target.value); applyTheme(); };
 Array.prototype.forEach.call(document.querySelectorAll('input[name=theme]'), function(r){ r.onchange = function(){ save('theme', r.value); applyTheme(); }; });
-document.getElementById('resetConfig').onclick = function(){
+$('resetConfig').onclick = function(){
   save('bgSaturation', null); save('bgOpacity', null); save('theme', null);
-  document.getElementById('configBtn').onclick();
+  $('configBtn').onclick();
   applyTheme();
 };
 
+$('editBtn').onclick = function(){ if (editor.on) closeEditor(); else { openEditor(); edLoadAuth(); } };
+map.on('load', edBindMap);
+/* An editor link (?editor=TOKEN from /magic auth) signs in and opens the editor. */
+(function(){
+  var token = params.get('editor');
+  if (!token) { edLoadAuth(); return; }
+  params.delete('editor');
+  history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
+  var start = function(){ openEditor(); edSignIn(token); };
+  if (map.loaded()) start(); else map.on('load', start);
+})();
+
+applyStaticTexts();
+setPanel(panelOpen);
+setLive(false);
+renderLayersMenu();
+renderView();
+updateStats();
 applyTheme();
 })();
 </script>

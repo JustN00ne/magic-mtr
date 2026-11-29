@@ -35,6 +35,10 @@ public class RenderCrossingGate<T extends BlockEntityExtension> extends BlockEnt
         }
         final BlockCrossingGate.BlockEntity gate = (BlockCrossingGate.BlockEntity) blockEntity;
         final BlockPos pos = blockEntity.getPos2();
+        // The boom reaches up to 11 blocks from the gate.
+        if (MagicBlockEntityRenderDistance.isBehindCamera(pos, 13)) {
+            return;
+        }
         final float yawDegrees = MODEL_FRONT_YAW - BlockCrossingLights.getFrontYaw(state);
         final float armDegrees = gate.updateArm(BlockCrossingGate.isLowered(state)) * (gate.isRight() ? 90 : -90);
 
@@ -67,5 +71,10 @@ public class RenderCrossingGate<T extends BlockEntityExtension> extends BlockEnt
     @Override
     public boolean rendersOutsideBoundingBox2(T blockEntity) {
         return true;
+    }
+
+    @Override
+    public int getRenderDistance2() {
+        return MagicBlockEntityRenderDistance.blocks();
     }
 }

@@ -31,7 +31,7 @@ public class RouteTimetableScreen extends ScreenExtension {
 
     private static final int PANEL_WIDTH = 360;
     private static final int ROW_HEIGHT = 22;
-    private static final int HEADER_HEIGHT = 116;
+    private static final int HEADER_HEIGHT = 122;
     private static final int FOOTER_HEIGHT = 58;
     private static final int FIELD_WIDTH = 84;
     private static final int HEADCODE_BUTTON_WIDTH = 110;
@@ -82,11 +82,11 @@ public class RouteTimetableScreen extends ScreenExtension {
         final int panelX = getPanelX();
         final int panelY = getPanelY();
 
-        minimumDwellField = new TextFieldWidgetExtension(panelX + PANEL_WIDTH - 12 - FIELD_WIDTH, panelY + 52, FIELD_WIDTH, 20, 12, TextCase.DEFAULT, null, "0:00:30");
+        minimumDwellField = new TextFieldWidgetExtension(panelX + PANEL_WIDTH - 12 - FIELD_WIDTH, panelY + 58, FIELD_WIDTH, 20, 12, TextCase.DEFAULT, null, "0:00:30");
         minimumDwellField.setText2(minimumDwellText);
         addChild(new ClickableWidget(minimumDwellField));
 
-        headcodeClassButton = new ButtonWidgetExtension(panelX + PANEL_WIDTH - 12 - HEADCODE_BUTTON_WIDTH, panelY + 76, HEADCODE_BUTTON_WIDTH, 20, TextHelper.literal(HeadcodePriority.describe(headcodeClass)), button -> {
+        headcodeClassButton = new MagicButton(panelX + PANEL_WIDTH - 12 - HEADCODE_BUTTON_WIDTH, panelY + 82, HEADCODE_BUTTON_WIDTH, 20, TextHelper.literal(HeadcodePriority.describe(headcodeClass)), button -> {
             headcodeClass = HeadcodePriority.next(headcodeClass);
             headcodeClassButton.setMessage2(org.mtr.mapping.holder.Text.cast(TextHelper.literal(HeadcodePriority.describe(headcodeClass))));
         });
@@ -100,19 +100,19 @@ public class RouteTimetableScreen extends ScreenExtension {
         }
 
         final int footerY = panelY + getPanelHeight() - 26;
-        previousPageButton = new ButtonWidgetExtension(panelX + 12, footerY - 24, 20, 20, TextHelper.literal("<"), button -> setPage(page - 1));
+        previousPageButton = new MagicButton(panelX + 12, footerY - 24, 20, 20, TextHelper.literal("<"), button -> setPage(page - 1));
         addChild(new ClickableWidget(previousPageButton));
-        nextPageButton = new ButtonWidgetExtension(panelX + 112, footerY - 24, 20, 20, TextHelper.literal(">"), button -> setPage(page + 1));
+        nextPageButton = new MagicButton(panelX + 112, footerY - 24, 20, 20, TextHelper.literal(">"), button -> setPage(page + 1));
         addChild(new ClickableWidget(nextPageButton));
 
-        final ButtonWidgetExtension removeButton = new ButtonWidgetExtension(panelX + 12, footerY, 76, 20, TextHelper.literal("Remove"), button -> send(true));
+        final ButtonWidgetExtension removeButton = new MagicButton(panelX + 12, footerY, 76, 20, TextHelper.literal("Remove"), button -> send(true));
         removeButton.active = hadEntry;
         addChild(new ClickableWidget(removeButton));
 
-        final ButtonWidgetExtension cancelButton = new ButtonWidgetExtension(panelX + PANEL_WIDTH - 160, footerY, 72, 20, TextHelper.literal("Cancel"), button -> onClose2());
+        final ButtonWidgetExtension cancelButton = new MagicButton(panelX + PANEL_WIDTH - 160, footerY, 72, 20, TextHelper.literal("Cancel"), button -> onClose2());
         addChild(new ClickableWidget(cancelButton));
 
-        saveButton = new ButtonWidgetExtension(panelX + PANEL_WIDTH - 84, footerY, 72, 20, TextHelper.literal("Save"), button -> send(false));
+        saveButton = new MagicButton(panelX + PANEL_WIDTH - 84, footerY, 72, 20, TextHelper.literal("Save"), button -> send(false));
         addChild(new ClickableWidget(saveButton));
 
         setPage(page);
@@ -124,7 +124,7 @@ public class RouteTimetableScreen extends ScreenExtension {
         final int panelX = getPanelX();
         final int panelY = getPanelY();
         final int panelHeight = getPanelHeight();
-        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, PANEL_WIDTH, panelHeight);
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, PANEL_WIDTH, panelHeight, "Route settings - " + route.getName().replace('|', ' '));
 
         minimumDwellText = minimumDwellField.getText2();
         for (int i = 0; i < offsetFields.length; i++) {
@@ -134,16 +134,15 @@ public class RouteTimetableScreen extends ScreenExtension {
         saveButton.active = valid;
 
         final int light = GraphicsHolder.getDefaultLight();
-        graphicsHolder.drawText(TextHelper.literal("Route settings - " + route.getName().replace('|', ' ')), panelX + 12, panelY + 10, 0xFFFFFF, true, light);
-        graphicsHolder.drawText(TextHelper.literal("Departure from each stop after the train leaves its depot."), panelX + 12, panelY + 24, 0xA0A0A0, true, light);
-        graphicsHolder.drawText(TextHelper.literal("H:MM:SS; blank keeps the platform's dwell time."), panelX + 12, panelY + 36, 0xA0A0A0, true, light);
-        graphicsHolder.drawText(TextHelper.literal("Minimum dwell time (all stops, late trains too)"), panelX + 12, panelY + 58, 0xE0E0E0, true, light);
-        graphicsHolder.drawText(TextHelper.literal("Headcode class (9 > 1 > 2 > 3)"), panelX + 12, panelY + 82, 0xE0E0E0, true, light);
-        graphicsHolder.drawText(TextHelper.literal("Stop"), panelX + 12, panelY + HEADER_HEIGHT - 12, 0x808080, true, light);
-        graphicsHolder.drawText(TextHelper.literal("Departs +"), panelX + PANEL_WIDTH - 12 - FIELD_WIDTH, panelY + HEADER_HEIGHT - 12, 0x808080, true, light);
+        graphicsHolder.drawText(TextHelper.literal("Departure from each stop after the train leaves its depot."), panelX + 12, panelY + 30, MagicUiStyle.TEXT_MUTED, true, light);
+        graphicsHolder.drawText(TextHelper.literal("H:MM:SS; blank keeps the platform's dwell time."), panelX + 12, panelY + 42, MagicUiStyle.TEXT_MUTED, true, light);
+        graphicsHolder.drawText(TextHelper.literal("Minimum dwell time (all stops, late trains too)"), panelX + 12, panelY + 64, MagicUiStyle.TEXT_SECONDARY, true, light);
+        graphicsHolder.drawText(TextHelper.literal("Headcode class (9 > 1 > 2 > 3)"), panelX + 12, panelY + 88, MagicUiStyle.TEXT_SECONDARY, true, light);
+        graphicsHolder.drawText(TextHelper.literal("Stop"), panelX + 12, panelY + HEADER_HEIGHT - 12, MagicUiStyle.TEXT_MUTED, true, light);
+        graphicsHolder.drawText(TextHelper.literal("Departs +"), panelX + PANEL_WIDTH - 12 - FIELD_WIDTH, panelY + HEADER_HEIGHT - 12, MagicUiStyle.TEXT_MUTED, true, light);
 
         if (offsetFields.length == 0) {
-            graphicsHolder.drawText(TextHelper.literal("This route has no stops yet."), panelX + 12, panelY + HEADER_HEIGHT + 6, 0xFFAA00, true, light);
+            graphicsHolder.drawText(TextHelper.literal("This route has no stops yet."), panelX + 12, panelY + HEADER_HEIGHT + 6, MagicUiStyle.TEXT_WARNING, true, light);
         }
         final int rowsPerPage = getRowsPerPage();
         final int first = page * rowsPerPage;
@@ -154,7 +153,7 @@ public class RouteTimetableScreen extends ScreenExtension {
         }
 
         final int footerY = panelY + panelHeight - 26;
-        graphicsHolder.drawText(TextHelper.literal(String.format(Locale.ROOT, "Page %d/%d", page + 1, getPageCount())), panelX + 40, footerY - 18, 0xA0A0A0, true, light);
+        graphicsHolder.drawText(TextHelper.literal(String.format(Locale.ROOT, "Page %d/%d", page + 1, getPageCount())), panelX + 40, footerY - 18, MagicUiStyle.TEXT_MUTED, true, light);
         graphicsHolder.drawText(TextHelper.literal(status), panelX + 140, footerY - 18, valid ? 0x55FF55 : 0xFF5555, true, light);
 
         super.render(graphicsHolder, mouseX, mouseY, delta);

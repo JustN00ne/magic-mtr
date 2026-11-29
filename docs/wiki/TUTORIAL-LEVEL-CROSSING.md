@@ -127,7 +127,7 @@ All with MTR's **brush**, right-click:
 - **On the controller:** a screen with every connected part (*Components*), the timing of lights and barriers
   (*Timeline & Controls*, also "closed by hand") and more.
 - **On a level crossing:** the bell sound (or no sound) and how fast the lights flash. There is a Portuguese bell
-  (Bell 6).
+  (Bell 6) and two Dutch ones: Bell 7 (the old mechanical bell) and Bell 8 (the new electronic one).
 - **On a gate:** the arm length (4 to 11 blocks) and its sound.
 - **On an axle counter:** it detects trains in *both directions* → *only one direction* → *only the other*. Useful when
   a counter should only react to trains going towards the crossing.

@@ -131,7 +131,7 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
             colorField.setText2(draft.colorText);
 
             final int removeIndex = i;
-            final ButtonWidgetExtension removeButton = new ButtonWidgetExtension(removeX, y, removeW, ROW_HEIGHT, TextHelper.literal("X"), button -> removeRow(removeIndex));
+            final ButtonWidgetExtension removeButton = new MagicButton(removeX, y, removeW, ROW_HEIGHT, TextHelper.literal("X"), button -> removeRow(removeIndex));
             addChild(new ClickableWidget(removeButton));
 
             rows.add(new RowWidgets(speedField, colorField, removeButton, rowY, ROW_HEIGHT));
@@ -142,16 +142,16 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
         scrollOffset = clampScrollOffset(scrollOffset);
         updateScrollLayout();
 
-        final ButtonWidgetExtension addStopButton = new ButtonWidgetExtension(panelX + panelWidth - 170, panelY + 34, 78, 20, TextHelper.literal("Add Stop"), button -> addRow());
+        final ButtonWidgetExtension addStopButton = new MagicButton(panelX + panelWidth - 170, panelY + 34, 78, 20, TextHelper.literal("Add Stop"), button -> addRow());
         addChild(new ClickableWidget(addStopButton));
 
-        final ButtonWidgetExtension resetButton = new ButtonWidgetExtension(panelX + panelWidth - 86, panelY + 34, 72, 20, TextHelper.literal("Reset"), button -> resetStops());
+        final ButtonWidgetExtension resetButton = new MagicButton(panelX + panelWidth - 86, panelY + 34, 72, 20, TextHelper.literal("Reset"), button -> resetStops());
         addChild(new ClickableWidget(resetButton));
 
-        final ButtonWidgetExtension doneButton = new ButtonWidgetExtension(panelX + panelWidth - 88, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Done"), button -> onDone());
+        final ButtonWidgetExtension doneButton = new MagicButton(panelX + panelWidth - 88, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Done"), button -> onDone());
         addChild(new ClickableWidget(doneButton));
 
-        final ButtonWidgetExtension cancelButton = new ButtonWidgetExtension(panelX + panelWidth - 168, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Cancel"), button -> onClose2());
+        final ButtonWidgetExtension cancelButton = new MagicButton(panelX + panelWidth - 168, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Cancel"), button -> onClose2());
         addChild(new ClickableWidget(cancelButton));
     }
 
@@ -163,8 +163,8 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
         drawScrollBar(graphicsHolder, mouseX, mouseY);
 
         graphicsHolder.drawText(TextHelper.literal("Custom Track Gradient"), panelX + 16, panelY + 12, 0xFFFFFF, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Speed (" + jme$getSpeedUnitLabel() + ")"), panelX + 16, panelY + headerHeight + 2, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Color (#RRGGBB)"), panelX + 110, panelY + headerHeight + 2, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Speed (" + jme$getSpeedUnitLabel() + ")"), panelX + 16, panelY + headerHeight + 2, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Color (#RRGGBB)"), panelX + 110, panelY + headerHeight + 2, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
 
         // Color previews.
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
@@ -177,10 +177,10 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
             final int px = row.previewX;
             final int py = row.previewY;
             guiDrawing.drawRectangle(px, py, px + 18, py + 18, 0xFF000000 | (previewRgb & 0xFFFFFF));
-            guiDrawing.drawRectangle(px, py, px + 18, py + 1, 0xFF2B2B2B);
-            guiDrawing.drawRectangle(px, py + 17, px + 18, py + 18, 0xFF2B2B2B);
-            guiDrawing.drawRectangle(px, py, px + 1, py + 18, 0xFF2B2B2B);
-            guiDrawing.drawRectangle(px + 17, py, px + 18, py + 18, 0xFF2B2B2B);
+            guiDrawing.drawRectangle(px, py, px + 18, py + 1, MagicUiStyle.COLOR_BORDER);
+            guiDrawing.drawRectangle(px, py + 17, px + 18, py + 18, MagicUiStyle.COLOR_BORDER);
+            guiDrawing.drawRectangle(px, py, px + 1, py + 18, MagicUiStyle.COLOR_BORDER);
+            guiDrawing.drawRectangle(px + 17, py, px + 18, py + 18, MagicUiStyle.COLOR_BORDER);
         }
         guiDrawing.finishDrawingRectangle();
 
@@ -268,20 +268,10 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
     }
 
     private void drawPanel(GraphicsHolder graphicsHolder) {
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight, headerHeight);
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
         guiDrawing.beginDrawingRectangle();
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xB0101010);
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + headerHeight, 0x60000000);
-
-        // Border.
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + 1, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX, panelY + panelHeight - 1, panelX + panelWidth, panelY + panelHeight, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX, panelY, panelX + 1, panelY + panelHeight, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX + panelWidth - 1, panelY, panelX + panelWidth, panelY + panelHeight, 0xFF2B2B2B);
-
-        // Content divider.
-        guiDrawing.drawRectangle(panelX, contentTop - 6, panelX + panelWidth, contentTop - 5, 0x332B2B2B);
-
+        MagicUiStyle.drawDivider(guiDrawing, panelX + 1, panelX + panelWidth - 1, contentTop - 6);
         guiDrawing.finishDrawingRectangle();
     }
 
@@ -303,8 +293,8 @@ public class TrackColorGradientEditorScreen extends ScreenExtension {
         final int thumbY2 = thumbY1 + thumbHeight;
 
         final boolean hovered = mouseX >= trackX1 && mouseX <= trackX2 && mouseY >= thumbY1 && mouseY <= thumbY2;
-        final int trackColor = 0x33000000;
-        final int thumbColor = hovered ? 0xAAFFFFFF : 0x77FFFFFF;
+        final int trackColor = 0x60000000;
+        final int thumbColor = hovered ? MagicUiStyle.COLOR_ACCENT_LIGHT : MagicUiStyle.COLOR_SCROLL_THUMB;
 
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
         guiDrawing.beginDrawingRectangle();

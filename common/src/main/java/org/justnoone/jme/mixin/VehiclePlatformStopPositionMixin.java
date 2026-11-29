@@ -60,7 +60,7 @@ public abstract class VehiclePlatformStopPositionMixin {
         }
 
         final PathData pathData = path.get(pathIndex);
-        if (pathData == null || PlatformStopPositionRegistry.get(pathData.getSavedRailBaseId()) == PlatformStopPositionRegistry.StopPosition.END) {
+        if (pathData == null || !jme$isEffectivelyAdjusted(pathData)) {
             return pathIndex;
         }
 
@@ -82,7 +82,7 @@ public abstract class VehiclePlatformStopPositionMixin {
             return;
         }
         final PathData pathData = vehicleExtraData.immutablePath.get(pathIndex);
-        if (pathData == null || PlatformStopPositionRegistry.get(pathData.getSavedRailBaseId()) == PlatformStopPositionRegistry.StopPosition.END) {
+        if (pathData == null || !jme$isEffectivelyAdjusted(pathData)) {
             return;
         }
 
@@ -108,7 +108,7 @@ public abstract class VehiclePlatformStopPositionMixin {
         }
 
         final PathData pathData = vehicleExtraData.immutablePath.get(pathIndex);
-        if (pathData == null || PlatformStopPositionRegistry.get(pathData.getSavedRailBaseId()) == PlatformStopPositionRegistry.StopPosition.END) {
+        if (pathData == null || !jme$isEffectivelyAdjusted(pathData)) {
             return pathIndex;
         }
 
@@ -186,18 +186,45 @@ public abstract class VehiclePlatformStopPositionMixin {
         jme$stoppedPlatformProgressOverride = Double.NaN;
     }
 
+    /**
+     * Whether this train stops somewhere else than at the end of the platform (a stop position, or a car stop marker
+     * that matches its number of cars); otherwise MTR's own stopping is left alone.
+     */
+    @Unique
+    private boolean jme$isEffectivelyAdjusted(PathData pathData) {
+        return PlatformStopPositionRegistry.isAdjusted(pathData.getSavedRailBaseId()) && jme$adjustStoppingPoint(pathData) < pathData.getEndDistance() - 1.0e-6D;
+    }
+
     private double jme$adjustStoppingPoint(PathData pathData) {
         final double defaultStoppingPoint = pathData.getEndDistance();
         final double trainLength = vehicleExtraData == null ? 0D : vehicleExtraData.getTotalVehicleLength();
-        return PlatformStopPositionRegistry.adjustStoppingPoint(pathData, defaultStoppingPoint, trainLength);
+        final int carCount = vehicleExtraData == null ? 0 : vehicleExtraData.immutableVehicleCars.size();
+        // Dutch car stop markers only apply to some route types (MAGIC's, eg Intercity), and French TGV boards to trains
+        // whose cars or route say TGV, see CarStopMarkerRegistry.
+        final VehicleExtraData extraData = vehicleExtraData;
+        return PlatformStopPositionRegistry.adjustStoppingPoint(pathData, defaultStoppingPoint, trainLength, carCount, () -> new org.justnoone.jme.rail.CarStopMarkerRegistry.Train(
+                carCount,
+                trainLength,
+                () -> extraData == null ? "" : org.justnoone.jme.util.RouteTypeKeys.getEffectiveKey(
+                        extraData.getThisRouteType(),
+                        org.justnoone.jme.config.RouteTypeOverrideConfig.getRouteType(org.justnoone.jme.util.RouteTypeKeys.toRouteIdHex(extraData.getThisRouteId()))
+                ),
+                () -> {
+                    final java.util.List<String> ids = new java.util.ArrayList<>();
+                    if (extraData != null) {
+                        extraData.immutableVehicleCars.forEach(car -> ids.add(car.getVehicleId()));
+                    }
+                    return ids;
+                },
+                () -> extraData == null ? "" : extraData.getThisRouteName()
+        ));
     }
 
     private double jme$getStoppedPlatformProgress(PathData pathData) {
         if (Double.isFinite(jme$stoppedPlatformProgressOverride)) {
             return jme$stoppedPlatformProgressOverride;
         }
-        final PlatformStopPositionRegistry.StopPosition stopPosition = PlatformStopPositionRegistry.get(pathData.getSavedRailBaseId());
-        if (stopPosition == PlatformStopPositionRegistry.StopPosition.END) {
+        if (!jme$isEffectivelyAdjusted(pathData)) {
             return pathData.getStartDistance();
         }
         return jme$adjustStoppingPoint(pathData);

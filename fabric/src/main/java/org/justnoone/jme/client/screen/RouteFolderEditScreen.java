@@ -40,19 +40,19 @@ public class RouteFolderEditScreen extends ScreenExtension {
     @Override
     protected void init2() {
         final int panelWidth = 300;
-        final int panelHeight = 176;
+        final int panelHeight = 182;
         final int panelX = (width - panelWidth) / 2;
         final int panelY = (height - panelHeight) / 2;
 
-        nameField = new TextFieldWidgetExtension(panelX + 12, panelY + 38, panelWidth - 24, 20, 64, TextCase.DEFAULT, null, "");
+        nameField = new TextFieldWidgetExtension(panelX + 12, panelY + 44, panelWidth - 24, 20, 64, TextCase.DEFAULT, null, "");
         nameField.setText2(initialName);
         addChild(new ClickableWidget(nameField));
 
-        colorField = new TextFieldWidgetExtension(panelX + 12, panelY + 84, panelWidth - 24, 20, 7, TextCase.DEFAULT, "[^0-9a-fA-F#]", "");
+        colorField = new TextFieldWidgetExtension(panelX + 12, panelY + 90, panelWidth - 24, 20, 7, TextCase.DEFAULT, "[^0-9a-fA-F#]", "");
         colorField.setText2(jme$formatColor(initialColor));
         addChild(new ClickableWidget(colorField));
 
-        final ButtonWidgetExtension doneButton = new ButtonWidgetExtension(panelX + panelWidth - 80, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Done"), button -> {
+        final ButtonWidgetExtension doneButton = new MagicButton(panelX + panelWidth - 80, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Done"), button -> {
             if (saveHandler != null) {
                 saveHandler.onSave(jme$sanitizeName(nameField.getText2()), jme$parseColor(colorField.getText2(), initialColor));
             }
@@ -60,7 +60,7 @@ public class RouteFolderEditScreen extends ScreenExtension {
         });
         addChild(new ClickableWidget(doneButton));
 
-        final ButtonWidgetExtension cancelButton = new ButtonWidgetExtension(panelX + panelWidth - 156, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Cancel"), button -> onClose2());
+        final ButtonWidgetExtension cancelButton = new MagicButton(panelX + panelWidth - 156, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Cancel"), button -> onClose2());
         addChild(new ClickableWidget(cancelButton));
     }
 
@@ -69,20 +69,19 @@ public class RouteFolderEditScreen extends ScreenExtension {
         renderBackground(graphicsHolder);
 
         final int panelWidth = 300;
-        final int panelHeight = 176;
+        final int panelHeight = 182;
         final int panelX = (width - panelWidth) / 2;
         final int panelY = (height - panelHeight) / 2;
 
-        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight);
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight, title);
 
-        graphicsHolder.drawText(TextHelper.literal(title), panelX + 12, panelY + 12, 0xFFFFFF, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Name"), panelX + 12, panelY + 28, 0xC0C0C0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Icon Color (#RRGGBB, optional)"), panelX + 12, panelY + 74, 0xC0C0C0, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Name"), panelX + 12, panelY + 34, MagicUiStyle.TEXT_SECONDARY, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Icon Color (#RRGGBB, optional)"), panelX + 12, panelY + 80, MagicUiStyle.TEXT_SECONDARY, true, GraphicsHolder.getDefaultLight());
 
         final int previewColor = jme$parseColor(colorField == null ? "" : colorField.getText2(), initialColor);
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
         guiDrawing.beginDrawingRectangle();
-        guiDrawing.drawRectangle(panelX + panelWidth - 36, panelY + 84, panelX + panelWidth - 16, panelY + 104, 0xFF000000 | (previewColor >= 0 ? previewColor : 0x666666));
+        guiDrawing.drawRectangle(panelX + panelWidth - 36, panelY + 90, panelX + panelWidth - 16, panelY + 110, 0xFF000000 | (previewColor >= 0 ? previewColor : 0x666666));
         guiDrawing.finishDrawingRectangle();
 
         super.render(graphicsHolder, mouseX, mouseY, delta);

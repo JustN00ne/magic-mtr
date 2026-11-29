@@ -18,7 +18,7 @@ import java.util.TreeSet;
  * <p>
  * MTR depots repeat one list of departures every day. In real-time mode that list holds UTC milliseconds after
  * midnight, matched against the real clock; in Minecraft-time mode it holds times of the Minecraft day. A cron
- * schedule is expanded into that list from its minute and hour fields. What a daily list cannot express (the day,
+ * schedule is expanded into that list from its second, minute and hour fields (every schedule, when there are several). What a daily list cannot express (the day,
  * month and weekday fields, and daylight-saving changes, which move local times relative to UTC) is decided per
  * departure by {@link #isScheduled}: the list contains every candidate time for every UTC offset the zone uses during
  * the next year, and a candidate only runs (and only shows on departure boards) if the cron expression matches its
@@ -27,7 +27,7 @@ import java.util.TreeSet;
 public final class CronTimetables {
 
     public static final long MILLIS_PER_DAY = 86_400_000L;
-    private static final long MILLIS_PER_MINUTE = 60_000L;
+    private static final long MILLIS_PER_SECOND = 1_000L;
     private static final long OFFSET_LOOKAHEAD_MILLIS = 400L * MILLIS_PER_DAY;
 
     private CronTimetables() {
@@ -38,10 +38,10 @@ public final class CronTimetables {
      */
     public static long[] realTimeDepartures(CronExpression cron, ZoneId zone, long nowMillis) {
         final TreeSet<Long> departures = new TreeSet<>();
-        final int[] minutesOfDay = cron.getMinutesOfDay();
+        final int[] secondsOfDay = cron.getSecondsOfDay();
         for (final int offsetSeconds : zoneOffsetsSeconds(zone, nowMillis)) {
-            for (final int minuteOfDay : minutesOfDay) {
-                departures.add(Math.floorMod(minuteOfDay * MILLIS_PER_MINUTE - offsetSeconds * 1000L, MILLIS_PER_DAY));
+            for (final int secondOfDay : secondsOfDay) {
+                departures.add(Math.floorMod((secondOfDay - offsetSeconds) * MILLIS_PER_SECOND, MILLIS_PER_DAY));
             }
         }
         return toArray(departures);
@@ -52,10 +52,10 @@ public final class CronTimetables {
      * Minecraft-time depot needs; the day, month and weekday fields do not apply to Minecraft time
      */
     public static long[] gameTimeDepartures(CronExpression cron) {
-        final int[] minutesOfDay = cron.getMinutesOfDay();
-        final long[] departures = new long[minutesOfDay.length];
-        for (int i = 0; i < minutesOfDay.length; i++) {
-            departures[i] = minutesOfDay[i] * MILLIS_PER_MINUTE;
+        final int[] secondsOfDay = cron.getSecondsOfDay();
+        final long[] departures = new long[secondsOfDay.length];
+        for (int i = 0; i < secondsOfDay.length; i++) {
+            departures[i] = secondsOfDay[i] * MILLIS_PER_SECOND;
         }
         return departures;
     }

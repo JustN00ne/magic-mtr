@@ -44,11 +44,11 @@ public class DepotCancellationSettingsScreen extends ScreenExtension {
     @Override
     protected void init2() {
         final int panelWidth = 320;
-        final int panelHeight = 172;
+        final int panelHeight = 178;
         final int panelX = (width - panelWidth) / 2;
         final int panelY = (height - panelHeight) / 2;
 
-        enabledButton = new ButtonWidgetExtension(panelX + 12, panelY + 28, panelWidth - 24, 20, jme$getEnabledLabel(), button -> {
+        enabledButton = new MagicButton(panelX + 12, panelY + 34, panelWidth - 24, 20, jme$getEnabledLabel(), button -> {
             enabled = !enabled;
             if (enabledButton != null) {
                 enabledButton.setMessage2(Text.cast(jme$getEnabledLabel()));
@@ -56,7 +56,7 @@ public class DepotCancellationSettingsScreen extends ScreenExtension {
         });
         addChild(new ClickableWidget(enabledButton));
 
-        thresholdSlider = new SliderWidgetExtension(panelX + 12, panelY + 68, panelWidth - 24, 20, "") {
+        thresholdSlider = new SliderWidgetExtension(panelX + 12, panelY + 74, panelWidth - 24, 20, "") {
             @Override
             protected void updateMessage2() {
                 this.setMessage2(Text.cast(TextHelper.literal("Delay Threshold: " + thresholdMinutes + " min")));
@@ -73,10 +73,10 @@ public class DepotCancellationSettingsScreen extends ScreenExtension {
         thresholdSlider.setMessage2(Text.cast(TextHelper.literal("Delay Threshold: " + thresholdMinutes + " min")));
         addChild(new ClickableWidget(thresholdSlider));
 
-        final ButtonWidgetExtension doneButton = new ButtonWidgetExtension(panelX + panelWidth - 80, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Done"), button -> jme$saveAndClose());
+        final ButtonWidgetExtension doneButton = new MagicButton(panelX + panelWidth - 80, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Done"), button -> jme$saveAndClose());
         addChild(new ClickableWidget(doneButton));
 
-        final ButtonWidgetExtension cancelButton = new ButtonWidgetExtension(panelX + panelWidth - 156, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Cancel"), button -> onClose2());
+        final ButtonWidgetExtension cancelButton = new MagicButton(panelX + panelWidth - 156, panelY + panelHeight - 26, 68, 20, TextHelper.literal("Cancel"), button -> onClose2());
         addChild(new ClickableWidget(cancelButton));
     }
 
@@ -85,15 +85,14 @@ public class DepotCancellationSettingsScreen extends ScreenExtension {
         renderBackground(graphicsHolder);
 
         final int panelWidth = 320;
-        final int panelHeight = 172;
+        final int panelHeight = 178;
         final int panelX = (width - panelWidth) / 2;
         final int panelY = (height - panelHeight) / 2;
 
-        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight);
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight, "Cancellations");
 
-        graphicsHolder.drawText(TextHelper.literal("Cancellations"), panelX + 12, panelY + 12, 0xFFFFFF, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Cancel delayed trains for this depot"), panelX + 12, panelY + 46, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Delays greater than the threshold despawn instantly"), panelX + 12, panelY + 130, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Cancel delayed trains for this depot"), panelX + 12, panelY + 52, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Delays greater than the threshold despawn instantly"), panelX + 12, panelY + 136, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
 
         super.render(graphicsHolder, mouseX, mouseY, delta);
     }

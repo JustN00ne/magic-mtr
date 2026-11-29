@@ -865,6 +865,13 @@ public final class DashboardMapOverlayCacheStore {
             this.canTurnBack = canTurnBack;
         }
 
+        /**
+         * A rail from the server's web map ({@link DashboardRemoteMap}): points in blocks, speed in km/h.
+         */
+        public static RailSnapshot remote(String id, List<double[]> points, int speedKmh, boolean allowForward, boolean allowReverse, boolean isPlatform) {
+            return new RailSnapshot(id, points, speedKmh, allowForward, allowReverse, false, isPlatform, false, false);
+        }
+
         public static RailSnapshot fromRail(Rail rail) {
             if (rail == null) {
                 return null;

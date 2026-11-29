@@ -110,6 +110,7 @@ public abstract class DashboardScreenAlternativePlatformMixin implements IGui {
 
     @Inject(method = "stopEditing", at = @At("TAIL"), remap = false)
     private void jme$hideAlternativesButton(CallbackInfo ci) {
+        org.justnoone.jme.client.RouteWaypointEditor.commit();
         jme$updateAlternativesButton(false);
         DashboardRouteRenderState.clear();
     }
@@ -123,6 +124,7 @@ public abstract class DashboardScreenAlternativePlatformMixin implements IGui {
 
     @Inject(method = "onClose2", at = @At("TAIL"), remap = false)
     private void jme$clearRouteOverlayState(CallbackInfo ci) {
+        org.justnoone.jme.client.RouteWaypointEditor.commit();
         DashboardRouteRenderState.clear();
     }
 

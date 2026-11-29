@@ -24,12 +24,14 @@ import java.util.UUID;
  * Stored at {@code config/MAGIC/configs/dashboard_auth.json}.
  *
  * <pre>{
+ *   "opLevel": 2,
  *   "editors": [
  *     {"uuid": "550e8400-...", "username": "JustNoone"}
  *   ]
  * }</pre>
  *
- * OP level 2 players are always authorized (no need to be in the list).
+ * Players with at least {@code opLevel} (default 2) are always authorized; others must be in {@code editors}.
+ * {@code /magic auth} and every edit check this.
  */
 public final class DashboardAuthConfig {
 
@@ -37,6 +39,13 @@ public final class DashboardAuthConfig {
     private static final Path FILE_PATH = MagicConfigPaths.resolveConfigFile("dashboard_auth.json");
 
     private final Set<UUID> editorUUIDs = new HashSet<>();
+    private final java.util.Map<UUID, String> editorNames = new java.util.HashMap<>();
+    private int opLevel = 2;
+
+    /** Operator level that may always edit (0 to 4). */
+    public int getOpLevel() {
+        return opLevel;
+    }
 
     private DashboardAuthConfig() {
     }
@@ -69,6 +78,9 @@ public final class DashboardAuthConfig {
             final String json = new String(Files.readAllBytes(FILE_PATH), StandardCharsets.UTF_8);
             final JsonObject root = JsonParser.parseString(json).getAsJsonObject();
 
+            if (root.has("opLevel")) {
+                config.opLevel = Math.max(0, Math.min(4, root.get("opLevel").getAsInt()));
+            }
             if (root.has("editors") && root.get("editors").isJsonArray()) {
                 final JsonArray editors = root.getAsJsonArray("editors");
                 for (final JsonElement el : editors) {
@@ -76,7 +88,11 @@ public final class DashboardAuthConfig {
                         final JsonObject editorObj = el.getAsJsonObject();
                         if (editorObj.has("uuid")) {
                             try {
-                                config.editorUUIDs.add(UUID.fromString(editorObj.get("uuid").getAsString()));
+                                final UUID editorUuid = UUID.fromString(editorObj.get("uuid").getAsString());
+                                config.editorUUIDs.add(editorUuid);
+                                if (editorObj.has("username")) {
+                                    config.editorNames.put(editorUuid, editorObj.get("username").getAsString());
+                                }
                             } catch (IllegalArgumentException ignored) {
                                 Main.LOGGER.warn("[{}] Invalid UUID in dashboard_auth.json editors: {}",
                                         Jme.MOD_ID, editorObj.get("uuid").getAsString());
@@ -99,10 +115,14 @@ public final class DashboardAuthConfig {
      */
     public void save() {
         final JsonObject root = new JsonObject();
+        root.addProperty("opLevel", opLevel);
         final JsonArray editors = new JsonArray();
         for (final UUID uuid : editorUUIDs) {
             final JsonObject editor = new JsonObject();
             editor.addProperty("uuid", uuid.toString());
+            if (editorNames.containsKey(uuid)) {
+                editor.addProperty("username", editorNames.get(uuid));
+            }
             editors.add(editor);
         }
         root.add("editors", editors);

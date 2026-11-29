@@ -21,12 +21,13 @@ import java.util.function.IntConsumer;
  */
 public abstract class CrossingScreenBase extends ScreenExtension {
 
-    protected static final int BACKGROUND = 0xB0101418;
-    protected static final int BAR = 0xD0000000;
-    protected static final int SECTION = 0x40FFFFFF;
-    protected static final int ACCENT = 0xFFE0B020;
-    protected static final int TEXT = 0xFFFFFF;
-    protected static final int TEXT_DIM = 0xA0A0A0;
+    // The shared MAGIC look (MagicUiStyle).
+    protected static final int BACKGROUND = MagicUiStyle.COLOR_PANEL;
+    protected static final int BAR = MagicUiStyle.COLOR_HEADER;
+    protected static final int SECTION = MagicUiStyle.COLOR_BORDER;
+    protected static final int ACCENT = 0xFF000000 | MagicUiStyle.TEXT_ACCENT;
+    protected static final int TEXT = MagicUiStyle.TEXT;
+    protected static final int TEXT_DIM = MagicUiStyle.TEXT_MUTED;
     protected static final int TITLE_HEIGHT = 28;
     protected static final int MARGIN = 16;
     protected static final int BUTTON_HEIGHT = 20;
@@ -49,11 +50,14 @@ public abstract class CrossingScreenBase extends ScreenExtension {
         for (int i = 0; i < tabs.length; i++) {
             final int tab = i;
             final int tabWidth = GraphicsHolder.getTextWidth(tabs[i]) + 20;
-            addButton(x, 4, tabWidth, (i == selectedTab ? "§e§n" : "") + tabs[i], () -> {
+            final ButtonWidgetExtension tabButton = addButton(x, 4, tabWidth, tabs[i], () -> {
                 if (tab != selectedTab) {
                     switchTab(tab);
                 }
             });
+            if (i == selectedTab) {
+                tabButton.setMessage2(Text.cast(MagicUiStyle.selectedLabel(tabs[i])));
+            }
             x += tabWidth + 4;
         }
         addButton(width - MARGIN - 80, height - MARGIN - BUTTON_HEIGHT, 80, "Save", () -> {
@@ -87,12 +91,7 @@ public abstract class CrossingScreenBase extends ScreenExtension {
 
     @Override
     public void render(GraphicsHolder graphicsHolder, int mouseX, int mouseY, float delta) {
-        rectangle(graphicsHolder, 0, 0, width, height, BACKGROUND);
-        rectangle(graphicsHolder, 0, 0, width, TITLE_HEIGHT, BAR);
-        rectangle(graphicsHolder, 0, TITLE_HEIGHT - 1, width, TITLE_HEIGHT, ACCENT);
-        graphicsHolder.drawText(title, MARGIN, 10, TEXT, true, GraphicsHolder.getDefaultLight());
-        final String location = pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
-        graphicsHolder.drawText(location, width - MARGIN - GraphicsHolder.getTextWidth(location), 10, TEXT_DIM, true, GraphicsHolder.getDefaultLight());
+        MagicUiStyle.drawScreen(graphicsHolder, width, height, TITLE_HEIGHT, title, pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
         renderContent(graphicsHolder, mouseX, mouseY);
         super.render(graphicsHolder, mouseX, mouseY, delta);
     }
@@ -103,7 +102,7 @@ public abstract class CrossingScreenBase extends ScreenExtension {
     }
 
     protected ButtonWidgetExtension addButton(int x, int y, int buttonWidth, String label, Runnable onPress) {
-        final ButtonWidgetExtension button = new ButtonWidgetExtension(x, y, buttonWidth, BUTTON_HEIGHT, TextHelper.literal(label), pressed -> onPress.run());
+        final ButtonWidgetExtension button = new MagicButton(x, y, buttonWidth, BUTTON_HEIGHT, TextHelper.literal(label), pressed -> onPress.run());
         addChild(new ClickableWidget(button));
         return button;
     }

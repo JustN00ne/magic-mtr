@@ -1,0 +1,12 @@
+# Blender 4.0.2 MTL File: 'None'
+# www.blender.org
+
+newmtl Bahn-Signale-Vis.001
+Ns 0.000000
+Ka 1.000000 1.000000 1.000000
+Ks 0.000000 0.000000 0.000000
+Ni 1.450000
+illum 1
+map_Kd Low-Col_RGBA.png
+map_Ke Low-Col_RGBA.png
+map_d Low-Col_RGBA.png

@@ -49,6 +49,12 @@ public final class ObjBlockModel implements StoredModelResourceBase {
     static final ObjBlockModel GATE_BASE = new ObjBlockModel("jme:models/obj/crossing_gate_base.obj", "jme:textures/block/crossing_gate.png", 0);
     static final ObjBlockModel GATE_ARM = new ObjBlockModel("jme:models/obj/crossing_gate_arm.obj", "jme:textures/block/crossing_gate_arm.png", 0);
 
+    /**
+     * The train signals' parts (body, post and each lamp with each lamp texture), made on first use; see
+     * {@link #signal}.
+     */
+    private static final java.util.Map<String, ObjBlockModel> SIGNAL_PARTS = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final long CACHE_LIFESPAN_MILLIS = 60_000L;
 
     private final String modelResource;
@@ -85,6 +91,15 @@ public final class ObjBlockModel implements StoredModelResourceBase {
         GATE_BASE.invalidate();
         GATE_ARM.invalidate();
         CrossingGateModels.invalidateBooms();
+        SIGNAL_PARTS.values().forEach(ObjBlockModel::invalidate);
+    }
+
+    /**
+     * A part of a train signal: {@code assets/jme/models/obj/<obj>.obj} drawn with
+     * {@code assets/jme/textures/block/<texture>.png} (made by {@code tools/convert_signals.py}).
+     */
+    public static ObjBlockModel signal(String obj, String texture) {
+        return SIGNAL_PARTS.computeIfAbsent(obj + "|" + texture, key -> new ObjBlockModel("jme:models/obj/" + obj + ".obj", "jme:textures/block/" + texture + ".png", 0));
     }
 
     void invalidate() {

@@ -34,5 +34,17 @@
     "sounds": [
       "jme:crossing_bell_6"
     ]
+  },
+  "crossing_bell_7": {
+    "subtitle": "subtitles.jme.railroad_crossing",
+    "sounds": [
+      "jme:crossing_bell_7"
+    ]
+  },
+  "crossing_bell_8": {
+    "subtitle": "subtitles.jme.railroad_crossing",
+    "sounds": [
+      "jme:crossing_bell_8"
+    ]
   }
 }

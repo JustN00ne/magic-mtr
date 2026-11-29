@@ -24,6 +24,10 @@ public final class MagicRailConstants {
     public static final Identifier SET_WAYPOINT_PACKET_ID = new Identifier("jme", "set_waypoint");
     public static final Identifier SET_CRON_TIMETABLE_PACKET_ID = new Identifier("jme", "set_cron_timetable");
     public static final Identifier SET_ROUTE_TIMETABLE_PACKET_ID = new Identifier("jme", "set_route_timetable");
+    public static final Identifier SET_DEPOT_RECALL_PACKET_ID = new Identifier("jme", "set_depot_recall");
+    public static final Identifier SET_STATION_CODE_PACKET_ID = new Identifier("jme", "set_station_code");
+    public static final Identifier SET_ROUTE_WAYPOINTS_PACKET_ID = new Identifier("jme", "set_route_waypoints");
+    public static final Identifier SET_CAR_STOP_MARKER_PACKET_ID = new Identifier("jme", "set_car_stop_marker");
     // Server -> client snapshot of route types, alternative platforms, depot cancellation settings, cron and route timetables;
     // the server is the source of truth.
     public static final Identifier SYNC_ROUTE_STATE_PACKET_ID = new Identifier("jme", "sync_route_state");

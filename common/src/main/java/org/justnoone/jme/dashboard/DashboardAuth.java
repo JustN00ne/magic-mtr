@@ -23,6 +23,9 @@ public final class DashboardAuth {
     private static final Map<String, PendingAuth> pendingCodes = new ConcurrentHashMap<>();
     /** Active sessions: sessionToken → Session */
     private static final Map<String, Session> activeSessions = new ConcurrentHashMap<>();
+    /** Editor links from {@code /magic auth}: token → PendingAuth. Long random tokens, used once. */
+    private static final Map<String, PendingAuth> pendingLinks = new ConcurrentHashMap<>();
+    private static final long LINK_EXPIRY_MILLIS = 10 * 60 * 1000L; // 10 minutes
 
     private static DashboardAuthConfig config;
 
@@ -47,6 +50,34 @@ public final class DashboardAuth {
 
         Main.LOGGER.info("[{}] Auth code generated for {} ({})", Jme.MOD_ID, username, uuid);
         return code;
+    }
+
+    /**
+     * A one-time link token for the map editor ({@code /magic auth}), valid for 10 minutes. The player's
+     * permission was checked by the command; it is checked again on every edit.
+     */
+    public static String generateLinkToken(UUID uuid, String username, boolean isAdmin) {
+        pendingLinks.values().removeIf(p -> p.uuid.equals(uuid) || System.currentTimeMillis() > p.expiryMillis);
+        final byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        final String token = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        pendingLinks.put(token, new PendingAuth(uuid, username, isAdmin, System.currentTimeMillis() + LINK_EXPIRY_MILLIS));
+        Main.LOGGER.info("[{}] Map editor link generated for {} ({})", Jme.MOD_ID, username, uuid);
+        return token;
+    }
+
+    /** Signs in with an editor link token (or a 6-digit {@code /magic auth} code). Null if invalid or expired. */
+    public static AuthResult validateLinkToken(String token) {
+        if (token == null) return null;
+        final String trimmed = token.trim();
+        if (trimmed.length() == 6) return validateAndReturnToken(trimmed);
+        final PendingAuth pending = pendingLinks.remove(trimmed);
+        if (pending == null || System.currentTimeMillis() > pending.expiryMillis) return null;
+        final String sessionToken = UUID.randomUUID().toString();
+        final Session session = new Session(pending.uuid, pending.username, pending.isAdmin, System.currentTimeMillis());
+        activeSessions.put(sessionToken, session);
+        Main.LOGGER.info("[{}] Map editor opened by {} ({}) admin={}", Jme.MOD_ID, pending.username, pending.uuid, pending.isAdmin);
+        return new AuthResult(sessionToken, session);
     }
 
     /**

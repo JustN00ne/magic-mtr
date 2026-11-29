@@ -34,10 +34,15 @@ import org.justnoone.jme.rail.AlternativePlatformRegistry;
 import org.justnoone.jme.rail.CronTimetableRegistry;
 import org.justnoone.jme.rail.RouteTimetableRegistry;
 import org.justnoone.jme.rail.DepotCancellationRegistry;
+import org.justnoone.jme.rail.DepotRecallRegistry;
+import org.justnoone.jme.rail.PlatformStopPositionRegistry;
+import org.justnoone.jme.rail.RouteWaypointRegistry;
+import org.justnoone.jme.rail.StationCodeRegistry;
 import org.justnoone.jme.rail.MagicRailConstants;
 
 public class JmeClient {
     public static void initClient() {
+        MagicVersionCheckClient.register();
         MagicRailClientHooks.register();
         MagicClientCommands.register();
 
@@ -92,6 +97,16 @@ public class JmeClient {
         if (ModBlocks.AXLE_COUNTER_BLOCK_ENTITY != null) {
             registryClient.registerBlockEntityRenderer(ModBlocks.AXLE_COUNTER_BLOCK_ENTITY, argument -> new RenderObjBlock<>(argument, ObjBlockModel.AXLE_COUNTER, 1, BlockAxleCounter.FACING, false));
         }
+        if (ModBlocks.CAR_STOP_MARKER_BLOCK_ENTITY != null) {
+            registryClient.registerBlockEntityRenderer(ModBlocks.CAR_STOP_MARKER_BLOCK_ENTITY, org.justnoone.jme.client.render.RenderCarStopMarker::new);
+        }
+        if (ModBlocks.MAGIC_SIGNAL_BLOCK_ENTITY != null) {
+            // Train signals: drawn from their OBJ models with the lamps of the aspect of MTR's signal blocks ahead lit.
+            registryClient.registerBlockEntityRenderer(ModBlocks.MAGIC_SIGNAL_BLOCK_ENTITY, org.justnoone.jme.client.render.RenderMagicSignal::new);
+        }
+        if (ModBlocks.MAGIC_SIGNAL_POLE_BLOCK_ENTITY != null) {
+            registryClient.registerBlockEntityRenderer(ModBlocks.MAGIC_SIGNAL_POLE_BLOCK_ENTITY, org.justnoone.jme.client.render.RenderMagicSignalPole::new);
+        }
         registerConnectorIconPredicates(registryClient);
         registerCrossingLinking(registryClient);
         registryClient.init();
@@ -140,6 +155,7 @@ public class JmeClient {
             final net.minecraft.util.math.Vec3d counter = packetByteBuf.isReadable() && packetByteBuf.readBoolean() ? new net.minecraft.util.math.Vec3d(packetByteBuf.readDouble(), packetByteBuf.readDouble(), packetByteBuf.readDouble()) : null;
             MinecraftClient.getInstance().execute(() -> ClientCrossingLinks.setSelection(pos, counter));
         });
+        org.justnoone.jme.block.CarStopMarkerInteraction.setScreenOpener(pos -> org.mtr.mapping.holder.MinecraftClient.getInstance().openScreen(new org.mtr.mapping.holder.Screen(new org.justnoone.jme.client.screen.CarStopMarkerScreen(pos.getX(), pos.getY(), pos.getZ()))));
         CrossingLinkerHandler.setScreenOpener((pos, screen) -> {
             if (screen == CrossingLinkerHandler.SCREEN_GATE) {
                 CrossingGateScreen.open(pos);
@@ -164,6 +180,11 @@ public class JmeClient {
                 DepotCancellationRegistry.setPersistenceEnabled(!remoteServer);
                 CronTimetableRegistry.setPersistenceEnabled(!remoteServer);
                 RouteTimetableRegistry.setPersistenceEnabled(!remoteServer);
+                DepotRecallRegistry.setPersistenceEnabled(!remoteServer);
+                StationCodeRegistry.setPersistenceEnabled(!remoteServer);
+                org.justnoone.jme.rail.CarStopMarkerRegistry.setPersistenceEnabled(!remoteServer);
+                RouteWaypointRegistry.setPersistenceEnabled(!remoteServer);
+                PlatformStopPositionRegistry.setPersistenceEnabled(!remoteServer);
                 apply.run();
             });
         });
@@ -174,11 +195,23 @@ public class JmeClient {
             DepotCancellationRegistry.setPersistenceEnabled(true);
             CronTimetableRegistry.setPersistenceEnabled(true);
             RouteTimetableRegistry.setPersistenceEnabled(true);
+            DepotRecallRegistry.setPersistenceEnabled(true);
+            org.justnoone.jme.dashboard.DashboardClientInfo.clear();
+            org.justnoone.jme.client.DashboardRemoteMap.clear();
+            StationCodeRegistry.setPersistenceEnabled(true);
+            org.justnoone.jme.rail.CarStopMarkerRegistry.setPersistenceEnabled(true);
+            RouteWaypointRegistry.setPersistenceEnabled(true);
+            PlatformStopPositionRegistry.setPersistenceEnabled(true);
             RouteTypeOverrideConfig.reload();
             AlternativePlatformRegistry.reloadFromDisk();
             DepotCancellationRegistry.reloadFromDisk();
             CronTimetableRegistry.reloadFromDisk();
             RouteTimetableRegistry.reloadFromDisk();
+            DepotRecallRegistry.reloadFromDisk();
+            StationCodeRegistry.reloadFromDisk();
+            org.justnoone.jme.rail.CarStopMarkerRegistry.reloadFromDisk();
+            RouteWaypointRegistry.reloadFromDisk();
+            PlatformStopPositionRegistry.reloadFromDisk();
         }));
     }
 }

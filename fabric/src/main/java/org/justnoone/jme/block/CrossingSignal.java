@@ -48,11 +48,15 @@ public final class CrossingSignal {
             // Portuguese electronic bell, recorded at a level crossing in Lisbon: two groups of fast strikes, cut to
             // exactly 36 ticks so the groups keep their rhythm when the sound is repeated.
             new Bell("crossing_bell_6", 36, false),
+            // Dutch level crossing bells (AHOB), both loops of strikes: the old mechanical bell (8 strikes, fitted to
+            // exactly 40 ticks) and the newer electronic one (8 strikes, fitted to exactly 30 ticks).
+            new Bell("crossing_bell_7", 40, true),
+            new Bell("crossing_bell_8", 30, true),
     };
     /**
      * The names shown in the screens, by bell index; bells without a known origin are just numbered.
      */
-    private static final String[] BELL_ORIGINS = {"", "", "", "", "British alarm", "Portuguese"};
+    private static final String[] BELL_ORIGINS = {"", "", "", "", "British alarm", "Portuguese", "Dutch mechanical", "Dutch electronic"};
 
     private int ticksOn;
 

@@ -91,11 +91,16 @@ public abstract class WidgetMapRouteOverlayMixin {
         }
         final Route editingRoute = showStations ? DashboardRouteRenderState.getEditingRoute() : null;
         final List<Platform> routePlatforms = new ArrayList<>();
+        // Index in the route of each platform drawn (stops whose platform is unknown here are skipped).
+        final List<Integer> routeStopIndices = new ArrayList<>();
         if (editingRoute != null) {
+            int stopIndex = 0;
             for (final RoutePlatformData routePlatformData : editingRoute.getRoutePlatforms()) {
                 if (routePlatformData.platform != null) {
                     routePlatforms.add(routePlatformData.platform);
+                    routeStopIndices.add(stopIndex);
                 }
+                stopIndex++;
             }
         }
 
@@ -132,7 +137,8 @@ public abstract class WidgetMapRouteOverlayMixin {
             jme$drawVisibleVehicles(guiDrawing, editingRoute, mapWidth, mapHeight);
         }
 
-        if (scale >= 0.1D) {
+        // Zoomed out, only the rails of the web map (simplified for the zoom) are drawn: the cache has every rail in full.
+        if (scale >= 0.1D || (scale >= 0.002D && org.justnoone.jme.client.DashboardRemoteMap.isAvailable())) {
             final JmeConfig.DashboardRailOverlayMode overlayMode = JmeConfig.dashboardRailOverlayMode();
             if (overlayMode != JmeConfig.DashboardRailOverlayMode.OFF) {
                 final List<DashboardMapOverlayCacheStore.RailSnapshot> railsToDraw = jme$selectAllKnownRailsForOverlay(overlayMode, mapWidth, mapHeight);
@@ -149,8 +155,16 @@ public abstract class WidgetMapRouteOverlayMixin {
 
         if (editingRoute != null && !routePlatforms.isEmpty()) {
             final Set<String> renderedRouteGeometry = new HashSet<>();
-            for (int i = 0; i < routePlatforms.size() - 1; i++) {
-                jme$drawRailPath(guiDrawing, routePlatforms.get(i), routePlatforms.get(i + 1), mainLineColor, lineThickness, mapWidth, mapHeight, currentRailsHash, renderedRouteGeometry);
+            final List<org.justnoone.jme.rail.RouteWaypointRegistry.Waypoint> routeWaypoints = org.justnoone.jme.client.RouteWaypointEditor.get(editingRoute);
+            final long[] routePlatformIds = routeWaypoints.isEmpty() ? new long[0] : org.justnoone.jme.client.RouteWaypointEditor.getPlatformIds(editingRoute);
+            for (int i = 0; i < routePlatforms.size(); i++) {
+                final List<Position> segmentWaypoints = routeWaypoints.isEmpty() ? Collections.emptyList() : jme$waypointsAfter(routeWaypoints, routePlatformIds, routeStopIndices.get(i));
+                final Platform next = i + 1 < routePlatforms.size() ? routePlatforms.get(i + 1) : null;
+                if (!segmentWaypoints.isEmpty()) {
+                    jme$drawWaypointPath(guiDrawing, routePlatforms.get(i), segmentWaypoints, next, mainLineColor, lineThickness, mapWidth, mapHeight, currentRailsHash);
+                } else if (next != null) {
+                    jme$drawRailPath(guiDrawing, routePlatforms.get(i), next, mainLineColor, lineThickness, mapWidth, mapHeight, currentRailsHash, renderedRouteGeometry);
+                }
             }
 
             final int selectedIndex = DashboardRouteRenderState.getEditingRoutePlatformIndex();
@@ -209,6 +223,94 @@ public abstract class WidgetMapRouteOverlayMixin {
             final Rail rail = (Rail) pathEdge[2];
             jme$drawRailEdge(guiDrawing, from, to, rail, color, thickness, mapWidth, mapHeight);
             jme$drawRailSignalArrows(guiDrawing, from, to, rail, color, Math.max(0.9D, thickness * 0.8D), mapWidth, mapHeight);
+        }
+    }
+
+    @Unique
+    private static List<Position> jme$waypointsAfter(List<org.justnoone.jme.rail.RouteWaypointRegistry.Waypoint> waypoints, long[] platformIds, int stopIndex) {
+        final List<Position> result = new ArrayList<>();
+        for (final org.justnoone.jme.rail.RouteWaypointRegistry.Waypoint waypoint : waypoints) {
+            if (org.justnoone.jme.rail.RouteWaypointRegistry.resolveStopIndex(waypoint, platformIds) == stopIndex) {
+                result.add(waypoint.position);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The way from a stop through its waypoints to the next stop ({@code endPlatform} {@code null}: the route's last stop,
+     * whose waypoints lead nowhere yet), found on the rails this client knows, or straight lines where it knows none.
+     */
+    @Unique
+    private void jme$drawWaypointPath(GuiDrawing guiDrawing, Platform startPlatform, List<Position> waypoints, Platform endPlatform, int color, double thickness, int mapWidth, int mapHeight, int railsHash) {
+        final StringBuilder key = new StringBuilder("wp:").append(startPlatform.getId()).append('>');
+        for (final Position waypoint : waypoints) {
+            key.append(waypoint.getX()).append(',').append(waypoint.getY()).append(',').append(waypoint.getZ()).append('>');
+        }
+        key.append(endPlatform == null ? 0 : endPlatform.getId()).append(':').append(railsHash);
+        List<Object[]> path = jme$pathCache.get(key.toString());
+        if (path == null) {
+            path = new ArrayList<>();
+            boolean complete = true;
+            Position from = null;
+            final SavedRailBasePositionAccessor startAccessor = (SavedRailBasePositionAccessor) (Object) startPlatform;
+            // From the end of the first platform that is closer to the first waypoint.
+            double best = Double.MAX_VALUE;
+            for (final Position candidate : new Position[]{startAccessor.jme$getPosition1(), startAccessor.jme$getPosition2()}) {
+                final AbstractMap.SimpleImmutableEntry<List<Object[]>, Double> leg = candidate == null ? null : jme$findPath(candidate, waypoints.get(0));
+                if (leg != null && leg.getValue() < best) {
+                    best = leg.getValue();
+                    from = candidate;
+                }
+            }
+            if (from == null) {
+                from = startPlatform.getMidPosition();
+            }
+            final List<Position> targets = new ArrayList<>(waypoints);
+            for (final Position target : targets) {
+                final AbstractMap.SimpleImmutableEntry<List<Object[]>, Double> leg = jme$findPath(from, target);
+                if (leg == null) {
+                    complete = false;
+                    path.add(new Object[]{from, target, null});
+                } else {
+                    path.addAll(leg.getKey());
+                }
+                from = target;
+            }
+            if (endPlatform != null) {
+                final SavedRailBasePositionAccessor endAccessor = (SavedRailBasePositionAccessor) (Object) endPlatform;
+                List<Object[]> bestLeg = null;
+                double bestCost = Double.MAX_VALUE;
+                for (final Position candidate : new Position[]{endAccessor.jme$getPosition1(), endAccessor.jme$getPosition2()}) {
+                    final AbstractMap.SimpleImmutableEntry<List<Object[]>, Double> leg = candidate == null ? null : jme$findPath(from, candidate);
+                    if (leg != null && leg.getValue() < bestCost) {
+                        bestCost = leg.getValue();
+                        bestLeg = leg.getKey();
+                    }
+                }
+                if (bestLeg == null) {
+                    complete = false;
+                    path.add(new Object[]{from, endPlatform.getMidPosition(), null});
+                } else {
+                    path.addAll(bestLeg);
+                }
+            }
+            if (complete || path.size() > 0) {
+                jme$pathCache.put(key.toString(), path);
+            }
+        }
+
+        for (final Object[] pathEdge : path) {
+            final Position from = (Position) pathEdge[0];
+            final Position to = (Position) pathEdge[1];
+            final Rail rail = (Rail) pathEdge[2];
+            if (rail == null) {
+                // No known rails between them: a thin straight line.
+                jme$drawWorldSegment(guiDrawing, from.getX() + 0.5D, from.getZ() + 0.5D, to.getX() + 0.5D, to.getZ() + 0.5D, jme$withAlpha(color & 0xFFFFFF, 0x80), Math.max(1D, thickness * 0.5D), mapWidth, mapHeight);
+            } else {
+                jme$drawRailEdge(guiDrawing, from, to, rail, color, thickness, mapWidth, mapHeight);
+                jme$drawRailSignalArrows(guiDrawing, from, to, rail, color, Math.max(0.9D, thickness * 0.8D), mapWidth, mapHeight);
+            }
         }
     }
 
@@ -424,7 +526,27 @@ public abstract class WidgetMapRouteOverlayMixin {
             DashboardMapOverlayCacheStore.mergeLiveRails(dimensionId, liveRailsById.values());
         }
 
-        final List<DashboardMapOverlayCacheStore.RailSnapshot> allRails = DashboardMapOverlayCacheStore.getRailsForRender(dimensionId);
+        // The whole network from the server's web map (the rails on screen, in the detail of the zoom), plus the rails this
+        // client has seen; zoomed out only the web map's, which are simplified for the zoom.
+        final double halfWidth = mapWidth / 2D / Math.max(1e-6, scale);
+        final double halfHeight = mapHeight / 2D / Math.max(1e-6, scale);
+        final List<DashboardMapOverlayCacheStore.RailSnapshot> remoteRails = org.justnoone.jme.client.DashboardRemoteMap.getRails(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight, scale);
+        final List<DashboardMapOverlayCacheStore.RailSnapshot> cachedRails = scale >= 0.1D ? DashboardMapOverlayCacheStore.getRailsForRender(dimensionId) : null;
+        final List<DashboardMapOverlayCacheStore.RailSnapshot> allRails;
+        if (remoteRails.isEmpty()) {
+            allRails = cachedRails;
+        } else if (cachedRails == null || cachedRails.isEmpty()) {
+            allRails = remoteRails;
+        } else {
+            final LinkedHashMap<String, DashboardMapOverlayCacheStore.RailSnapshot> merged = new LinkedHashMap<>();
+            for (final DashboardMapOverlayCacheStore.RailSnapshot rail : cachedRails) {
+                merged.put(rail.id, rail);
+            }
+            for (final DashboardMapOverlayCacheStore.RailSnapshot rail : remoteRails) {
+                merged.putIfAbsent(rail.id, rail);
+            }
+            allRails = new ArrayList<>(merged.values());
+        }
         if (allRails == null || allRails.isEmpty()) {
             return Collections.emptyList();
         }

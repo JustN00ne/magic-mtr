@@ -1,0 +1,10 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "jme:gill_sans_bold.otf",
+      "size": 11.0,
+      "oversample": 8.0
+    }
+  ]
+}

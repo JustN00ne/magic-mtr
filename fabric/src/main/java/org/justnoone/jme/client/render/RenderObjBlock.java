@@ -31,6 +31,9 @@ public class RenderObjBlock<T extends BlockEntityExtension> extends BlockEntityR
     @Override
     public void render(T blockEntity, float tickDelta, GraphicsHolder graphicsHolder, int light, int overlay) {
         final BlockPos pos = blockEntity.getPos2();
+        if (rendersOutsideBlock && MagicBlockEntityRenderDistance.isBehindCamera(pos, 3 * Math.max(1, scale))) {
+            return;
+        }
         final float yawDegrees = getYawDegrees(blockEntity);
         final StoredMatrixTransformations transformations = new StoredMatrixTransformations(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         transformations.add(holder -> {
@@ -61,5 +64,10 @@ public class RenderObjBlock<T extends BlockEntityExtension> extends BlockEntityR
         }
         // North is the orientation the model was authored in (the JSON blockstates apply no rotation for it).
         return 180 - state.get(facingProperty).asRotation();
+    }
+
+    @Override
+    public int getRenderDistance2() {
+        return MagicBlockEntityRenderDistance.blocks();
     }
 }

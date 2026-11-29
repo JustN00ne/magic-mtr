@@ -170,6 +170,21 @@ public abstract class SystemMapServletMixin {
         }
 
         final String dimension = simulator.dimension;
+
+        // The MAGIC web map (port 8088) reads MTR Core's live data only: every rail, station and train the simulator
+        // holds right now. It does not use the system map overlay's on-disk cache (which keeps rails from unloaded
+        // areas, including rails that were removed since) and does not depend on the overlay's show/hide settings.
+        if ("core-rails".equals(mode)) {
+            jme$submitRailsBuildIfStale(dimension, simulator);
+            final JsonObject railsSnapshot = jme$railsSnapshotByDimension.get(dimension);
+            return railsSnapshot == null ? jme$createEmptyRailsSnapshot() : railsSnapshot;
+        }
+        if ("core-vehicles".equals(mode)) {
+            jme$submitVehiclesBuildIfStale(dimension, simulator);
+            final JsonObject vehiclesSnapshot = jme$vehiclesSnapshotByDimension.get(dimension);
+            return vehiclesSnapshot == null ? jme$createEmptyVehiclesSnapshot() : vehiclesSnapshot;
+        }
+
         final boolean railOverlayEnabled = JmeConfig.dashboardRailOverlayMode() != JmeConfig.DashboardRailOverlayMode.OFF;
         final boolean overlayWantsRails = JmeConfig.systemMapOverlayShowBaseRails() || JmeConfig.systemMapOverlayShowDetails();
         final boolean overlayWantsVehicles = JmeConfig.systemMapOverlayShowVehicles();
@@ -1116,15 +1131,22 @@ public abstract class SystemMapServletMixin {
         
         final ObjectArrayList<org.mtr.core.data.Siding> sidingsCopy = new ObjectArrayList<>();
         
+        final java.util.HashMap<Long, JsonArray> ridersByVehicle = new java.util.HashMap<>();
         simulator.run(() -> {
             try {
                 sidingsCopy.addAll(simulator.sidings);
+                // Who rides which vehicle (vehicle ID to player UUIDs), copied on the simulator thread that owns the map.
+                try {
+                    ((org.justnoone.jme.mixin.SimulatorRidingAccessor) simulator).jme$getRidingVehicleIds().object2LongEntrySet().forEach(entry ->
+                            ridersByVehicle.computeIfAbsent(entry.getLongValue(), key -> new JsonArray()).add(entry.getKey().toString()));
+                } catch (Throwable ignored) {
+                }
             } catch (Exception e) {
                 Main.LOGGER.warn("Vehicles extraction failed for dimension {}", dimension, e);
             } finally {
                 jme$snapshotExecutor.execute(() -> {
                     try {
-                        jme$vehiclesSnapshotByDimension.put(dimension, jme$getVehiclesSnapshot(simulator, sidingsCopy));
+                        jme$vehiclesSnapshotByDimension.put(dimension, jme$getVehiclesSnapshot(simulator, sidingsCopy, ridersByVehicle));
                         jme$lastVehiclesBuildMillis.put(dimension, System.currentTimeMillis());
                     } catch (Exception e) {
                         Main.LOGGER.warn("Vehicles snapshot build failed for dimension {}", dimension, e);
@@ -1304,7 +1326,7 @@ public abstract class SystemMapServletMixin {
     }
 
     @Unique
-    private static JsonObject jme$getVehiclesSnapshot(Simulator simulator, ObjectArrayList<org.mtr.core.data.Siding> sidings) {
+    private static JsonObject jme$getVehiclesSnapshot(Simulator simulator, ObjectArrayList<org.mtr.core.data.Siding> sidings, java.util.Map<Long, JsonArray> ridersByVehicle) {
         final JsonObject response = new JsonObject();
         response.addProperty("cachedResponseTime", System.currentTimeMillis());
         final JsonArray vehiclesJson = new JsonArray();
@@ -1342,11 +1364,21 @@ final String vehicleId = (String) jme$getVehicleHexId(vehicle);
                         vehicleJson.addProperty("railProgress", railProgress);
                         vehicleJson.addProperty("deviationMillis", ((VehicleDelayAccessor) vehicle).jme$getDeviation());
                         vehicleJson.addProperty("routeId", routeId);
+                        // Players on board (UUIDs), for the web map's player list.
+                        try {
+                            final JsonArray riders = ridersByVehicle.get(Long.parseUnsignedLong(vehicleId, 16));
+                            if (riders != null) {
+                                vehicleJson.add("riders", riders);
+                            }
+                        } catch (Exception ignored) {
+                        }
                         jme$addVehicleLineInfo(vehicleJson, vehicleExtraData);
                         vehicleJson.addProperty("bearing", jme$computePathBearing(pathData));
                         vehicleJson.addProperty("speedLimitKmh", pathData.getSpeedLimitKilometersPerHour());
                         // The track ahead of the train, so the live map can move it along the rails between snapshots.
                         vehicleJson.add("track", jme$getTrackAhead((java.util.List<PathData>) path, pathIndex, railProgress, Math.min(JME_TRACK_AHEAD_MAX_BLOCKS, Math.abs(speed) * JME_TRACK_AHEAD_MILLIS + 8)));
+                        // Speed limits, stops, acceleration and deceleration ahead, for interpolation on the web map.
+                        vehicleJson.add("motion", jme$getMotion((java.util.List<PathData>) path, pathIndex, railProgress, Math.abs(speed), vehicleExtraData));
                         final JsonObject headPosition = jme$getVehicleHeadPosition(vehicle);
                         if (headPosition != null) {
                             vehicleJson.add("position", headPosition);
@@ -1514,21 +1546,38 @@ final String vehicleId = (String) jme$getVehicleHexId(vehicle);
     private static ObjectArrayList<double[]> jme$sampleCurvePoints(org.mtr.core.data.Rail rail, Position position1, Position position2) {
         final ObjectArrayList<double[]> curvePoints = new ObjectArrayList<>();
         final double railLength = Math.max(0.001, rail.railMath.getLength());
-        final double interval = Math.max(0.4, Math.min(1.25, railLength / 24));
+        // position1/position2 come from the rail's hex ID, which MTR builds from the two positions in sorted order.
+        // The curve itself runs in the rail's own direction, so for about half of all rails it starts at position2.
+        // Sampling it as-is and putting position1 in front drew a line across the whole rail and back (the "jumbled"
+        // rails on the web map). Sample by distance and walk the curve from whichever end is at position1.
+        final org.mtr.core.tool.Vector start = rail.railMath.getPosition(0, false);
+        final double toPosition1 = jme$squaredDistanceXZ(start, position1);
+        final double toPosition2 = jme$squaredDistanceXZ(start, position2);
+        final boolean reverse = toPosition2 < toPosition1;
+        // A straight, level rail only needs its two ends; its length then equals the distance between them.
+        final double dx = position2.getX() - position1.getX();
+        final double dy = position2.getY() - position1.getY();
+        final double dz = position2.getZ() - position1.getZ();
+        final boolean straight = dy == 0 && Math.abs(Math.sqrt(dx * dx + dz * dz) - railLength) < 0.01;
+        final int samples = straight ? 1 : (int) Math.max(2, Math.min(256, Math.ceil(railLength / Math.max(0.5, Math.min(2, railLength / 48)))));
 
         jme$addCurvePointIfDistinct(curvePoints, position1.getX(), position1.getY(), position1.getZ());
-        rail.railMath.render((x1, z1, x2, z2, x3, z3, x4, z4, y1, y2) -> {
-            final double centerX = (x1 + x3) / 2;
-            final double centerY = (y1 + y2) / 2;
-            final double centerZ = (z1 + z3) / 2;
-            jme$addCurvePointIfDistinct(curvePoints, centerX, centerY, centerZ);
-        }, interval, 0, 0);
+        for (int i = 1; i < samples; i++) {
+            final org.mtr.core.tool.Vector point = rail.railMath.getPosition(railLength * i / samples, reverse);
+            jme$addCurvePointIfDistinct(curvePoints, point.x, point.y, point.z);
+        }
         jme$addCurvePointIfDistinct(curvePoints, position2.getX(), position2.getY(), position2.getZ());
 
         if (curvePoints.size() == 1) {
             jme$addCurvePointIfDistinct(curvePoints, position2.getX(), position2.getY(), position2.getZ());
         }
         return curvePoints;
+    }
+
+    private static double jme$squaredDistanceXZ(org.mtr.core.tool.Vector vector, Position position) {
+        final double dx = vector.x - position.getX();
+        final double dz = vector.z - position.getZ();
+        return dx * dx + dz * dz;
     }
 
     private static void jme$addCurvePointIfDistinct(ObjectArrayList<double[]> points, double x, double y, double z) {
@@ -1755,6 +1804,106 @@ final String vehicleId = (String) jme$getVehicleHexId(vehicle);
             progress = Math.min(end, progress + step);
         }
         return points;
+    }
+
+    /** How far ahead (in time at the current speed) the motion data reaches; more than one poll of the web map. */
+    @Unique
+    private static final double JME_MOTION_AHEAD_MILLIS = 8000;
+    @Unique
+    private static final double JME_MOTION_MAX_BLOCKS = 1500;
+    @Unique
+    private static final int JME_MOTION_MAX_POINTS = 120;
+
+    /**
+     * Everything the web map needs to move a train along its path between two snapshots the way MTR does: the track
+     * ahead as {@code [x, z, d]} points ({@code d} = blocks ahead of the train), the speed limit from each distance on,
+     * the stops (platforms with a dwell time) and MTR Core's acceleration and deceleration for this train. Speeds are
+     * in blocks per millisecond and accelerations in blocks per millisecond squared, as in MTR Core.
+     */
+    @Unique
+    private static JsonObject jme$getMotion(java.util.List<PathData> path, int pathIndex, double railProgress, double speed, Object vehicleExtraData) {
+        double acceleration = 0;
+        double deceleration = 0;
+        double stoppingPoint = -1;
+        if (vehicleExtraData instanceof org.mtr.core.data.VehicleExtraData) {
+            final org.mtr.core.data.VehicleExtraData extraData = (org.mtr.core.data.VehicleExtraData) vehicleExtraData;
+            acceleration = extraData.getAcceleration();
+            deceleration = extraData.getDeceleration();
+            stoppingPoint = extraData.getStoppingPoint();
+        }
+        final double brakingDistance = deceleration > 0 ? speed * speed / (2 * deceleration) : 0;
+        final double horizon = Math.max(48, Math.min(JME_MOTION_MAX_BLOCKS, Math.abs(speed) * JME_MOTION_AHEAD_MILLIS + brakingDistance + 32));
+        final double step = Math.max(1, horizon / (JME_MOTION_MAX_POINTS - 8));
+
+        final JsonArray points = new JsonArray();
+        final JsonArray limits = new JsonArray();
+        final JsonArray stops = new JsonArray();
+        double lastLimit = -1;
+        for (int index = Math.max(0, pathIndex); index < path.size() && points.size() < JME_MOTION_MAX_POINTS; index++) {
+            final PathData pathData = path.get(index);
+            final double start = pathData.getStartDistance();
+            final double end = pathData.getEndDistance();
+            if (end < railProgress) {
+                continue;
+            }
+            final double from = Math.max(start, railProgress);
+            final double limit = pathData.getSpeedLimitMetersPerMillisecond();
+            if (limit != lastLimit) {
+                limits.add(jme$motionPair(from - railProgress, limit));
+                lastLimit = limit;
+            }
+            if (pathData.getDwellTime() > 0 && end - railProgress > 0.01) {
+                stops.add(jme$motionPair(end - railProgress, pathData.getDwellTime()));
+            }
+            // A rail is straight when its length equals the distance between its ends: two points are enough then.
+            final Position position1 = pathData.getOrderedPosition1();
+            final Position position2 = pathData.getOrderedPosition2();
+            final double chord = Math.sqrt(Math.pow(position2.getX() - position1.getX(), 2) + Math.pow(position2.getZ() - position1.getZ(), 2));
+            final boolean straight = Math.abs(chord - (end - start)) < 0.05;
+            final double localStep = straight ? Double.MAX_VALUE : step;
+            for (double progress = from; ; progress = Math.min(end, progress + localStep)) {
+                // A segment's first point is the previous one's last; jme$addMotionPoint skips it.
+                jme$addMotionPoint(points, pathData.getPosition(Math.max(0, progress - start)), progress - railProgress);
+                if (progress >= end || progress - railProgress >= horizon) {
+                    break;
+                }
+            }
+            if (end - railProgress >= horizon) {
+                break;
+            }
+        }
+
+        final JsonObject motion = new JsonObject();
+        motion.add("points", points);
+        motion.add("limits", limits);
+        motion.add("stops", stops);
+        motion.addProperty("accel", acceleration);
+        motion.addProperty("decel", deceleration);
+        motion.addProperty("stopAt", stoppingPoint > railProgress ? stoppingPoint - railProgress : -1);
+        return motion;
+    }
+
+    @Unique
+    private static JsonArray jme$motionPair(double distance, double value) {
+        final JsonArray pair = new JsonArray();
+        pair.add(Math.round(distance * 100) / 100D);
+        pair.add(value);
+        return pair;
+    }
+
+    @Unique
+    private static void jme$addMotionPoint(JsonArray points, Vector position, double distance) {
+        if (points.size() > 0) {
+            final JsonArray last = points.get(points.size() - 1).getAsJsonArray();
+            if (Math.abs(last.get(2).getAsDouble() - distance) < 0.05) {
+                return;
+            }
+        }
+        final JsonArray point = new JsonArray();
+        point.add(Math.round(position.x * 100) / 100D);
+        point.add(Math.round(position.z * 100) / 100D);
+        point.add(Math.round(distance * 100) / 100D);
+        points.add(point);
     }
 
     @Unique

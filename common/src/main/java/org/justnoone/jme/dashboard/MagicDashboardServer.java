@@ -32,7 +32,10 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +44,11 @@ public final class MagicDashboardServer {
 
     private static final DashboardServerConfig SERVER_CONFIG = DashboardServerConfig.load();
     public static final int PORT = SERVER_CONFIG.port;
+
+    /** Settings from {@code dashboard_server.json}, read once at start-up. */
+    public static DashboardServerConfig serverConfig() {
+        return SERVER_CONFIG;
+    }
 
     private static volatile boolean dedicatedServer;
     private static HttpServer httpServer;
@@ -51,10 +59,19 @@ public final class MagicDashboardServer {
     private static volatile boolean loggedSimulatorFailure;
     private static volatile Thread dashboardRetryThread;
 
-    // Persistent rail data cache: served when the simulator is unavailable.
-    private static volatile String cachedRailsJson;
-    private static volatile long cachedRailsTime;
-    private static final long RAILS_CACHE_STALE_MILLIS = 60_000L;
+    // Full /api/rails responses, built off the request threads (see getFullRailsJson).
+    private static final long RAILS_REFRESH_MILLIS = 5_000L;
+    private static final long RAILS_FIRST_BUILD_WAIT_MILLIS = 8_000L;
+    private static final long RAILS_DISK_SAVE_INTERVAL_MILLIS = 5 * 60_000L;
+    private static final Map<String, CachedRails> RAILS_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, CompletableFuture<Void>> RAILS_BUILDS = new ConcurrentHashMap<>();
+    private static final ExecutorService RAILS_BUILD_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        final Thread thread = new Thread(runnable, "MAGIC-Dashboard-Rails");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static volatile long lastRailsDiskSave;
+    // Persistent rail data cache on disk: served when the simulator is unavailable.
     private static final Path RAILS_CACHE_DIR = MagicConfigPaths.resolveMapFile("dashboard_rails_cache");
 
     public interface TileProvider {
@@ -150,7 +167,14 @@ public final class MagicDashboardServer {
     }
 
     public static String getLivemapUrl() {
-        return "http://localhost:" + PORT + "/livemap";
+        return "http://localhost:" + PORT + "/?panel=1";
+    }
+
+    /**
+     * The address players open the map at, from {@code publicUrl} in {@code dashboard_server.json} (empty if not set).
+     */
+    public static String getPublicUrl() {
+        return SERVER_CONFIG.publicUrl == null ? "" : SERVER_CONFIG.publicUrl;
     }
 
     public static synchronized void stop() {
@@ -160,6 +184,9 @@ public final class MagicDashboardServer {
         if (server != null) {
             server.stop(0);
         }
+
+        // Don't carry one world's rails over into the next (singleplayer world A -> world B).
+        RAILS_CACHE.clear();
 
         final ExecutorService executor = executorService;
         executorService = null;
@@ -175,16 +202,24 @@ public final class MagicDashboardServer {
             final String method = exchange.getRequestMethod() == null ? "" : exchange.getRequestMethod().toUpperCase(Locale.ENGLISH);
             final boolean isGet = "GET".equals(method);
             final boolean isPost = "POST".equals(method);
-            // Dashboard writes are intentionally disabled for now. Keep the server GET-only
-            // at the request boundary so no POST handler can accidentally mutate state.
-            if (!isGet) {
-                sendText(exchange, 405, "text/plain; charset=utf-8", "GET only");
-                return;
-            }
-
             final String path = exchange.getRequestURI() == null || exchange.getRequestURI().getPath() == null
                     ? "/"
                     : exchange.getRequestURI().getPath();
+
+            // Dashboard writes stay disabled (routes, depots, platforms), except signing in and the map editor for
+            // config/MAGIC/system/, which checks the editor's permission on every request. Writes must come from a
+            // page of this server (Origin), on top of the SameSite=Strict session cookie.
+            if (!isGet) {
+                final boolean writable = isPost && ("/api/auth".equals(path) || "/api/auth/logout".equals(path) || path.startsWith("/api/editor/"));
+                if (!writable) {
+                    sendText(exchange, 405, "text/plain; charset=utf-8", "GET only");
+                    return;
+                }
+                if (!sameOrigin(exchange)) {
+                    sendText(exchange, 403, "application/json; charset=utf-8", "{\"error\":\"Cross-site request\"}");
+                    return;
+                }
+            }
             final Map<String, String> query = parseQuery(exchange);
 
             // ── Auth endpoints ──
@@ -192,6 +227,11 @@ public final class MagicDashboardServer {
             if (isPost && "/api/auth".equals(path)) {
                 final String body = readRequestBody(exchange);
                 handleAuthPost(exchange, body);
+                return;
+            }
+
+            if (isPost && path.startsWith("/api/editor/")) {
+                handleEditorPost(exchange, path.substring("/api/editor/".length()), readRequestBody(exchange));
                 return;
             }
 
@@ -224,18 +264,13 @@ public final class MagicDashboardServer {
                 return;
             }
 
+            // The Livemap's stations, delays, lines and train details are part of the map (/) now; old links open it
+            // with the live panel.
             if ("/livemap".equals(path) || "/livemap.html".equals(path)) {
-                final byte[] htmlBytes = loadClasspathResource("/assets/jme/dashboard/livemap.html");
-                if (htmlBytes == null) {
-                    sendText(exchange, 404, "text/plain; charset=utf-8", "livemap.html not found in classpath");
-                    return;
-                }
-                exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
-                exchange.getResponseHeaders().set("Cache-Control", "no-cache");
-                exchange.sendResponseHeaders(200, htmlBytes.length);
-                try (OutputStream outputStream = exchange.getResponseBody()) {
-                    outputStream.write(htmlBytes);
-                }
+                final String rawQuery = exchange.getRequestURI() == null ? null : exchange.getRequestURI().getRawQuery();
+                exchange.getResponseHeaders().set("Location", "/?panel=1" + (rawQuery == null || rawQuery.isEmpty() ? "" : "&" + rawQuery));
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
                 return;
             }
 
@@ -244,9 +279,16 @@ public final class MagicDashboardServer {
                 return;
             }
 
-            // Script shared by the dashboard and the Livemap that applies map-style.yaml.
-            if ("/assets/map-style.js".equals(path)) {
-                final byte[] scriptBytes = loadClasspathResource("/assets/jme/dashboard/map-style.js");
+            // Rail data that is not in MTR Core (electrification, gauge, ...), from config/MAGIC/system/*.json.
+            if ("/api/system-data".equals(path)) {
+                sendText(exchange, 200, "application/json; charset=utf-8", org.justnoone.jme.config.MagicSystemDataConfig.toJson().toString());
+                return;
+            }
+
+            // Scripts of the web map: map-i18n.js holds its texts, map-style.js applies map-style.yaml, map-core.js holds
+            // the block projection, the world map underlay and the train interpolation.
+            if ("/assets/map-style.js".equals(path) || "/assets/map-core.js".equals(path) || "/assets/map-i18n.js".equals(path)) {
+                final byte[] scriptBytes = loadClasspathResource("/assets/jme/dashboard/" + path.substring("/assets/".length()));
                 if (scriptBytes == null) {
                     sendText(exchange, 404, "text/plain; charset=utf-8", "Not found");
                     return;
@@ -269,14 +311,38 @@ public final class MagicDashboardServer {
             }
 
             if (isGet && "/api/livemap/lines".equals(path)) {
-                final JsonObject response = handleLivemapLinesRequest(simulator);
+                // paths=0 leaves out the route geometry (the map draws the real rails and only needs the stops).
+                final JsonObject response = handleLivemapLinesRequest(simulator, !"0".equals(query.get("paths")));
                 sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
                 return;
             }
 
+            // Rails in tiles, in the detail of each zoom (RailTileIndex): the map loads only what it shows.
+            if (isGet && path.startsWith("/api/rail-tiles/")) {
+                handleRailTilesRequest(exchange, simulator, path.substring("/api/rail-tiles/".length()), query);
+                return;
+            }
+
+            // Players online in this dimension, and the train each one rides.
+            if (isGet && path.startsWith("/api/players/") && path.endsWith("/head.png")) {
+                handlePlayerHead(exchange, path.substring("/api/players/".length(), path.length() - "/head.png".length()));
+                return;
+            }
+
+            if (isGet && "/api/players".equals(path)) {
+                sendText(exchange, 200, "application/json; charset=utf-8", handlePlayersRequest(simulator));
+                return;
+            }
+
+            // Scheduled arrivals at a station for the next 24 hours (the timetable PIDS use), for the station panel.
+            if (isGet && "/api/station-arrivals".equals(path)) {
+                sendText(exchange, 200, "application/json; charset=utf-8", handleStationArrivalsRequest(simulator, query.get("station")));
+                return;
+            }
+
             if (isGet && ("/api/rails".equals(path) || "/rails".equals(path) || "/mtr/api/map/rails".equals(path))) {
-                final JsonObject response = handleMagicRailsApiRequest(simulator, query.get("mode"), query.get("routeId"));
-                sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
+                sendText(exchange, 200, "application/json; charset=utf-8",
+                        handleMagicRailsApiRequest(simulator, query.get("mode"), query.get("routeId")));
                 return;
             }
 
@@ -390,38 +456,342 @@ public final class MagicDashboardServer {
         }
     }
 
-    private static JsonObject handleMagicRailsApiRequest(Simulator simulator, String mode, String routeId) throws Exception {
-        if (simulator != null) {
-            Method localRailsApiMethod = railsApiMethod;
-            if (localRailsApiMethod == null) {
-                localRailsApiMethod = Class.forName("org.mtr.core.servlet.SystemMapServlet")
-                        .getDeclaredMethod("jme$handleMagicRailsApiRequest", Simulator.class, String.class, String.class);
-                localRailsApiMethod.setAccessible(true);
-                railsApiMethod = localRailsApiMethod;
+    /**
+     * The players in the simulator's dimension: UUID, name, position, and the ID of the vehicle they ride (from the
+     * {@code riders} of MTR Core's vehicle snapshot, which the page joins with the trains it already has).
+     */
+    private static String handlePlayersRequest(Simulator simulator) throws Exception {
+        final JsonObject response = new JsonObject();
+        response.addProperty("enabled", SERVER_CONFIG.showPlayers);
+        response.addProperty("updatedAt", DashboardPlayers.updatedAt());
+        final JsonArray players = new JsonArray();
+        response.add("players", players);
+        if (!SERVER_CONFIG.showPlayers || simulator == null) {
+            return response.toString();
+        }
+        final Map<String, String> vehicleByPlayer = new java.util.HashMap<>();
+        final JsonObject vehicles = invokeRailsApi(simulator, "core-vehicles", null);
+        if (vehicles != null && vehicles.has("vehicles") && vehicles.get("vehicles").isJsonArray()) {
+            for (final org.mtr.libraries.com.google.gson.JsonElement element : vehicles.getAsJsonArray("vehicles")) {
+                final JsonObject vehicle = element.getAsJsonObject();
+                if (vehicle.has("riders") && vehicle.has("id")) {
+                    for (final org.mtr.libraries.com.google.gson.JsonElement rider : vehicle.getAsJsonArray("riders")) {
+                        vehicleByPlayer.put(rider.getAsString(), vehicle.get("id").getAsString());
+                    }
+                }
             }
+        }
+        for (final DashboardPlayers.Player player : DashboardPlayers.list()) {
+            if (!dimensionsMatch(normalizeDimensionId(player.dimension), simulator.dimension)) {
+                continue;
+            }
+            final JsonObject json = new JsonObject();
+            json.addProperty("uuid", player.uuid.toString());
+            json.addProperty("name", player.name);
+            json.addProperty("x", Math.round(player.x * 10) / 10.0);
+            json.addProperty("y", Math.round(player.y * 10) / 10.0);
+            json.addProperty("z", Math.round(player.z * 10) / 10.0);
+            final String vehicleId = vehicleByPlayer.get(player.uuid.toString());
+            if (vehicleId != null) {
+                json.addProperty("vehicle", vehicleId);
+            }
+            players.add(json);
+        }
+        return response.toString();
+    }
 
-            final Object response = localRailsApiMethod.invoke(null, simulator, mode, routeId);
-            if (response instanceof JsonObject) {
-                final JsonObject json = (JsonObject) response;
-                // Cache the full rails response (without mode/routeId filter) for offline serving.
-                if ((mode == null || mode.isEmpty()) && (routeId == null || routeId.isEmpty())) {
-                    cachedRailsJson = json.toString();
-                    cachedRailsTime = System.currentTimeMillis();
+    /** The head of a player who is online (see PlayerHeads); 404 for anyone else. */
+    private static void handlePlayerHead(HttpExchange exchange, String uuidText) throws Exception {
+        java.util.UUID uuid = null;
+        try {
+            uuid = java.util.UUID.fromString(uuidText);
+        } catch (Exception ignored) {
+        }
+        boolean online = false;
+        if (uuid != null && SERVER_CONFIG.showPlayers) {
+            for (final DashboardPlayers.Player player : DashboardPlayers.list()) {
+                if (player.uuid.equals(uuid)) {
+                    online = true;
+                    break;
+                }
+            }
+        }
+        if (!online) {
+            sendText(exchange, 404, "text/plain; charset=utf-8", "Not found");
+            return;
+        }
+        final boolean[] real = {false};
+        final byte[] png = PlayerHeads.head(uuid, 3000, real);
+        exchange.getResponseHeaders().set("Content-Type", "image/png");
+        exchange.getResponseHeaders().set("Cache-Control", real[0] ? "public, max-age=3600" : "public, max-age=120");
+        exchange.sendResponseHeaders(200, png.length);
+        try (OutputStream outputStream = exchange.getResponseBody()) {
+            outputStream.write(png);
+        }
+    }
+
+    private static final int ARRIVALS_PER_PLATFORM = 120;
+    private static final int ARRIVALS_TOTAL = 300;
+    private static final long ARRIVALS_CACHE_MILLIS = 5000;
+    private static final long ARRIVALS_WAIT_MILLIS = 3000;
+    private static final Map<String, CachedRails> ARRIVALS_CACHE = new ConcurrentHashMap<>();
+
+    /**
+     * Arrivals at every platform of a station, from MTR Core's timetable: the same list PIDS show, which MTR builds
+     * from each depot's departures up to 24 hours ahead. Trains that have not left their depot yet are in it
+     * ({@code realtime: false}); running trains carry their deviation from the timetable. Computed on the simulator
+     * thread, like everything else that reads the simulation.
+     */
+    private static String handleStationArrivalsRequest(Simulator simulator, String stationHex) {
+        final JsonObject response = new JsonObject();
+        response.addProperty("now", System.currentTimeMillis());
+        final JsonArray arrivals = new JsonArray();
+        response.add("arrivals", arrivals);
+        if (simulator == null || stationHex == null || stationHex.trim().isEmpty()) {
+            return response.toString();
+        }
+        final long stationId;
+        try {
+            stationId = Long.parseUnsignedLong(stationHex.trim(), 16);
+        } catch (NumberFormatException e) {
+            return response.toString();
+        }
+        final String key = (simulator.dimension == null ? "" : simulator.dimension) + "/" + stationId;
+        final CachedRails cached = ARRIVALS_CACHE.get(key);
+        if (cached != null && System.currentTimeMillis() - cached.builtAt < ARRIVALS_CACHE_MILLIS) {
+            return cached.json;
+        }
+
+        final CompletableFuture<String> result = new CompletableFuture<>();
+        simulator.run(() -> {
+            try {
+                final org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList platformIds = new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList();
+                for (final org.mtr.core.data.Platform platform : simulator.platforms) {
+                    if (platform != null && platform.area != null && platform.area.getId() == stationId) {
+                        platformIds.add(platform.getId());
+                    }
+                }
+                if (!platformIds.isEmpty()) {
+                    final org.mtr.core.operation.ArrivalsResponse arrivalsResponse = new org.mtr.core.operation.ArrivalsRequest(
+                            new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongImmutableList(platformIds), ARRIVALS_PER_PLATFORM, ARRIVALS_TOTAL).getArrivals(simulator);
+                    response.addProperty("now", simulator.getCurrentMillis());
+                    for (final org.mtr.core.operation.ArrivalResponse arrival : arrivalsResponse.getArrivals()) {
+                        final JsonObject json = new JsonObject();
+                        json.addProperty("arrival", arrival.getArrival());
+                        json.addProperty("departure", arrival.getDeparture());
+                        json.addProperty("deviation", arrival.getDeviation());
+                        json.addProperty("realtime", arrival.getRealtime());
+                        json.addProperty("terminating", arrival.getIsTerminating());
+                        json.addProperty("destination", arrival.getDestination());
+                        json.addProperty("routeId", Long.toHexString(arrival.getRouteId()));
+                        json.addProperty("routeName", arrival.getRouteName());
+                        json.addProperty("routeNumber", arrival.getRouteNumber());
+                        json.addProperty("routeColor", arrival.getRouteColor() & 0xFFFFFF);
+                        json.addProperty("platformName", arrival.getPlatformName());
+                        json.addProperty("cars", arrival.getCarCount());
+                        arrivals.add(json);
+                    }
+                }
+                result.complete(response.toString());
+            } catch (Throwable throwable) {
+                result.completeExceptionally(throwable);
+            }
+        });
+        try {
+            final String json = result.get(ARRIVALS_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+            ARRIVALS_CACHE.put(key, new CachedRails(json, System.currentTimeMillis()));
+            if (ARRIVALS_CACHE.size() > 256) {
+                ARRIVALS_CACHE.clear();
+            }
+            return json;
+        } catch (Exception e) {
+            // The simulator is busy or failed: the last answer, else an empty list.
+            return cached != null ? cached.json : response.toString();
+        }
+    }
+
+    private static final Map<String, RailTileIndex> RAIL_TILE_INDEXES = new ConcurrentHashMap<>();
+
+    /** The tile index of the dimension's current MTR Core rails snapshot, rebuilt when the snapshot is. */
+    private static RailTileIndex railTileIndex(Simulator simulator) throws Exception {
+        final String key = simulator == null || simulator.dimension == null ? "" : simulator.dimension;
+        final JsonObject snapshot = simulator == null ? null : invokeRailsApi(simulator, "core-rails", null);
+        RailTileIndex index = RAIL_TILE_INDEXES.get(key);
+        if (index != null && index.source == snapshot) {
+            return index;
+        }
+        synchronized (RAIL_TILE_INDEXES) {
+            index = RAIL_TILE_INDEXES.get(key);
+            if (index == null || index.source != snapshot) {
+                index = RailTileIndex.build(snapshot, index);
+                RAIL_TILE_INDEXES.put(key, index);
+            }
+        }
+        return index;
+    }
+
+    /**
+     * {@code meta} (version, extent, stations, routes), {@code bounds?ids=a,b} (extent of some rails, for search) and
+     * {@code {z}/{x}/{y}.json} (the rails of a tile). Tile URLs carry the version ({@code ?v=}), so they are cached
+     * by the browser until the rails change.
+     */
+    private static void handleRailTilesRequest(HttpExchange exchange, Simulator simulator, String rest, Map<String, String> query) throws Exception {
+        final RailTileIndex index = railTileIndex(simulator);
+        if ("meta".equals(rest)) {
+            sendText(exchange, 200, "application/json; charset=utf-8", index.metaJson());
+            return;
+        }
+        if ("area".equals(rest)) {
+            final JsonObject response = new JsonObject();
+            final JsonArray ids = new JsonArray();
+            try {
+                index.idsInArea(Double.parseDouble(query.get("x1")), Double.parseDouble(query.get("z1")), Double.parseDouble(query.get("x2")), Double.parseDouble(query.get("z2")), 20000).forEach(ids::add);
+            } catch (Exception ignored) {
+            }
+            response.add("ids", ids);
+            sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
+            return;
+        }
+        if ("bounds".equals(rest)) {
+            final String ids = query.get("ids");
+            final double[] b = ids == null ? null : index.boundsOf(java.util.Arrays.asList(ids.split(",")));
+            final JsonObject response = new JsonObject();
+            if (b != null) {
+                final JsonArray array = new JsonArray();
+                for (final double v : b) {
+                    array.add(Math.round(v));
+                }
+                response.add("bounds", array);
+            }
+            sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
+            return;
+        }
+        String json = null;
+        try {
+            final String[] parts = rest.replace(".json", "").split("/");
+            if (parts.length == 3) {
+                json = index.tileJson(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        if (json == null) {
+            sendText(exchange, 404, "text/plain; charset=utf-8", "Tile not found");
+            return;
+        }
+        if (index.version.equals(query.get("v"))) {
+            exchange.getResponseHeaders().set("Cache-Control", "public, max-age=86400, immutable");
+        }
+        sendText(exchange, 200, "application/json; charset=utf-8", json);
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
+    private static String handleMagicRailsApiRequest(Simulator simulator, String mode, String routeId) throws Exception {
+        if (isBlank(mode) && isBlank(routeId)) {
+            return getFullRailsJson(simulator);
+        }
+        // Filtered requests (mode=rails / vehicles / routepath) only read prebuilt snapshots: cheap enough inline.
+        final JsonObject json = simulator == null ? null : invokeRailsApi(simulator, mode, routeId);
+        return json == null ? railsFallbackJson() : json.toString();
+    }
+
+    private static JsonObject invokeRailsApi(Simulator simulator, String mode, String routeId) throws Exception {
+        Method localRailsApiMethod = railsApiMethod;
+        if (localRailsApiMethod == null) {
+            localRailsApiMethod = Class.forName("org.mtr.core.servlet.SystemMapServlet")
+                    .getDeclaredMethod("jme$handleMagicRailsApiRequest", Simulator.class, String.class, String.class);
+            localRailsApiMethod.setAccessible(true);
+            railsApiMethod = localRailsApiMethod;
+        }
+        final Object response = localRailsApiMethod.invoke(null, simulator, mode, routeId);
+        return response instanceof JsonObject ? (JsonObject) response : null;
+    }
+
+    /**
+     * The full /api/rails response merges every rail in the overlay cache, which on a big network takes seconds
+     * and holds the cache store's lock. Building it inside the request pinned one dashboard thread per page
+     * refresh until the pool ran dry and the whole server stopped answering. Now the request always answers
+     * from the last built copy and a single background thread rebuilds it; only the very first request for a
+     * dimension waits, and never longer than RAILS_FIRST_BUILD_WAIT_MILLIS.
+     */
+    private static String getFullRailsJson(Simulator simulator) {
+        if (simulator == null) {
+            return railsFallbackJson();
+        }
+        final String key = simulator.dimension == null ? "" : simulator.dimension;
+        CachedRails cached = RAILS_CACHE.get(key);
+        if (cached == null || System.currentTimeMillis() - cached.builtAt > RAILS_REFRESH_MILLIS) {
+            final CompletableFuture<Void> build = submitRailsBuild(key, simulator);
+            if (cached == null) {
+                try {
+                    build.get(RAILS_FIRST_BUILD_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+                } catch (Exception ignored) {
+                    // Timed out or failed: fall through to whatever we have.
+                }
+                cached = RAILS_CACHE.get(key);
+            }
+        }
+        return cached != null ? cached.json : railsFallbackJson();
+    }
+
+    private static CompletableFuture<Void> submitRailsBuild(String key, Simulator simulator) {
+        synchronized (RAILS_BUILDS) {
+            return submitRailsBuildLocked(key, simulator);
+        }
+    }
+
+    private static CompletableFuture<Void> submitRailsBuildLocked(String key, Simulator simulator) {
+        final CompletableFuture<Void> running = RAILS_BUILDS.get(key);
+        if (running != null) {
+            return running;
+        }
+        final CompletableFuture<Void> build = CompletableFuture.runAsync(() -> {
+            try {
+                final JsonObject json = invokeRailsApi(simulator, null, null);
+                if (json == null) {
+                    return;
+                }
+                final long now = System.currentTimeMillis();
+                RAILS_CACHE.put(key, new CachedRails(json.toString(), now));
+                // Persist for offline serving, but not on every rebuild: compressing a large network is costly.
+                if (now - lastRailsDiskSave > RAILS_DISK_SAVE_INTERVAL_MILLIS) {
+                    lastRailsDiskSave = now;
                     saveRailsToDisk(json);
                 }
-                return json;
+            } catch (Throwable throwable) {
+                Main.LOGGER.warn("[{}] Building the dashboard rails response failed", Jme.MOD_ID, throwable);
             }
-        }
+        }, RAILS_BUILD_EXECUTOR);
+        RAILS_BUILDS.put(key, build);
+        build.whenComplete((ignored, error) -> {
+            synchronized (RAILS_BUILDS) {
+                RAILS_BUILDS.remove(key, build);
+            }
+        });
+        return build;
+    }
 
-        // Simulator unavailable: try serving from disk cache.
+    private static String railsFallbackJson() {
+        // Simulator unavailable or nothing built yet: try serving from disk cache.
         final JsonObject cached = loadRailsFromDisk();
         if (cached != null) {
-            return cached;
+            return cached.toString();
         }
-
         final JsonObject fallback = new JsonObject();
         fallback.addProperty("cachedResponseTime", System.currentTimeMillis());
-        return fallback;
+        return fallback.toString();
+    }
+
+    private static final class CachedRails {
+        final String json;
+        final long builtAt;
+
+        CachedRails(String json, long builtAt) {
+            this.json = json;
+            this.builtAt = builtAt;
+        }
     }
 
     private static void saveRailsToDisk(JsonObject json) {
@@ -478,8 +848,19 @@ public final class MagicDashboardServer {
     }
 
     private static void sendText(HttpExchange exchange, int status, String contentType, String body) throws Exception {
-        final byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", contentType);
+        // Rails, stations and trains are JSON that shrinks to a tenth or less: compress what the browser accepts.
+        final String acceptEncoding = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+        if (bytes.length > 1024 && acceptEncoding != null && acceptEncoding.toLowerCase(Locale.ENGLISH).contains("gzip")) {
+            final ByteArrayOutputStream compressed = new ByteArrayOutputStream(bytes.length / 4 + 64);
+            try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(compressed, 8192)) {
+                gzip.write(bytes);
+            }
+            bytes = compressed.toByteArray();
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
+        }
         exchange.sendResponseHeaders(status, bytes.length);
         try (OutputStream outputStream = exchange.getResponseBody()) {
             outputStream.write(bytes);
@@ -525,12 +906,88 @@ public final class MagicDashboardServer {
             int n;
             while ((n = is.read(buf)) >= 0) {
                 if (n > 0) baos.write(buf, 0, n);
+                if (baos.size() > MAX_REQUEST_BYTES) {
+                    throw new java.io.IOException("Request too large");
+                }
             }
             return baos.toString(StandardCharsets.UTF_8.name());
         }
     }
 
     // ── Auth helpers ──
+
+    private static final int MAX_REQUEST_BYTES = 2 << 20;
+
+    /** A browser sends Origin with every POST; it must name this server (the Host the request was sent to). */
+    private static boolean sameOrigin(HttpExchange exchange) {
+        final String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin == null || origin.isEmpty() || "null".equals(origin)) {
+            return origin == null;
+        }
+        final String host = exchange.getRequestHeaders().getFirst("Host");
+        try {
+            final java.net.URI uri = new java.net.URI(origin);
+            final String originHost = uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
+            return host != null && (host.equalsIgnoreCase(originHost) || host.equalsIgnoreCase(uri.getHost()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * The map editor: {@code login} ({@code {token}}: the 6-digit {@code /magic auth} code, or the link token it gives),
+     * then {@code section} ({@code {category, index, section}}; index -1 adds at the top), {@code section/delete}
+     * ({@code {category, index}}) and {@code default} ({@code {category, values}}). Each edit answers with the new
+     * {@code /api/system-data}.
+     */
+    private static void handleEditorPost(HttpExchange exchange, String action, String body) throws Exception {
+        final JsonObject request;
+        try {
+            request = JsonParser.parseString(body).getAsJsonObject();
+        } catch (Exception e) {
+            sendText(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Invalid JSON\"}");
+            return;
+        }
+        if ("login".equals(action)) {
+            final DashboardAuth.AuthResult result = DashboardAuth.validateLinkToken(request.has("token") ? request.get("token").getAsString() : null);
+            if (result == null) {
+                sendText(exchange, 401, "application/json; charset=utf-8", "{\"error\":\"This sign-in link or code is invalid or has expired. Run /magic auth again.\"}");
+                return;
+            }
+            exchange.getResponseHeaders().add("Set-Cookie", SESSION_COOKIE_NAME + "=" + result.token() + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400");
+            final JsonObject response = new JsonObject();
+            response.addProperty("ok", true);
+            response.addProperty("username", result.session().username());
+            response.addProperty("canEdit", DashboardAuth.isAuthorized(result.session(), "edit_system"));
+            sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
+            return;
+        }
+        if (!requireAuth(exchange, "edit_system")) {
+            return;
+        }
+        final DashboardAuth.Session session = readSession(exchange);
+        final String category = request.has("category") ? request.get("category").getAsString().trim().toLowerCase(Locale.ENGLISH) : "";
+        try {
+            final JsonObject result;
+            if ("section".equals(action)) {
+                result = org.justnoone.jme.config.MagicSystemDataConfig.saveSection(category, request.has("index") ? request.get("index").getAsInt() : -1,
+                        request.has("section") ? request.getAsJsonObject("section") : new JsonObject(), session.username());
+            } else if ("section/delete".equals(action)) {
+                result = org.justnoone.jme.config.MagicSystemDataConfig.deleteSection(category, request.get("index").getAsInt());
+            } else if ("default".equals(action)) {
+                result = org.justnoone.jme.config.MagicSystemDataConfig.setDefault(category, request.has("values") ? request.getAsJsonObject("values") : new JsonObject());
+            } else {
+                sendText(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Unknown editor action\"}");
+                return;
+            }
+            Main.LOGGER.info("[{}] Map editor: {} {} system/{}.json", Jme.MOD_ID, session.username(), action, category);
+            sendText(exchange, 200, "application/json; charset=utf-8", result.toString());
+        } catch (Exception e) {
+            final JsonObject error = new JsonObject();
+            error.addProperty("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            sendText(exchange, 400, "application/json; charset=utf-8", error.toString());
+        }
+    }
 
     private static final String SESSION_COOKIE_NAME = "MAGIC_SESSION";
 
@@ -574,6 +1031,7 @@ public final class MagicDashboardServer {
         response.addProperty("username", session.username());
         response.addProperty("isAdmin", session.isAdmin());
         response.addProperty("uuid", session.uuid().toString());
+        response.addProperty("canEdit", DashboardAuth.isAuthorized(session, "edit_system"));
         sendText(exchange, 200, "application/json; charset=utf-8", response.toString());
     }
 
@@ -684,7 +1142,7 @@ public final class MagicDashboardServer {
 
     // Livemap: visible routes with their stops in order, plus station centres. IDs are sent as hex strings
     // because MTR's own JSON writes 64-bit ids as numbers, which lose precision in the browser.
-    private static JsonObject handleLivemapLinesRequest(Simulator simulator) {
+    private static JsonObject handleLivemapLinesRequest(Simulator simulator, boolean includePaths) {
         final JsonObject response = new JsonObject();
         response.addProperty("cachedResponseTime", System.currentTimeMillis());
         final JsonArray linesArray = new JsonArray();
@@ -695,13 +1153,15 @@ public final class MagicDashboardServer {
             return response;
         }
         try {
-            final Map<Long, JsonArray> pathsByRouteId = getLivemapRoutePaths(simulator);
+            final Map<Long, JsonArray> pathsByRouteId = includePaths ? getLivemapRoutePaths(simulator) : new java.util.HashMap<>();
             for (final org.mtr.core.data.Route route : simulator.routes) {
                 if (route == null || route.getHidden()) continue;
                 try {
                     final JsonObject lineJson = new JsonObject();
-                    final JsonArray path = pathsByRouteId.get(route.getId());
-                    lineJson.add("path", path == null ? new JsonArray() : path);
+                    if (includePaths) {
+                        final JsonArray path = pathsByRouteId.get(route.getId());
+                        lineJson.add("path", path == null ? new JsonArray() : path);
+                    }
                     lineJson.addProperty("id", route.getHexId());
                     lineJson.addProperty("name", route.getName());
                     lineJson.addProperty("number", route.getRouteNumber());
@@ -732,6 +1192,10 @@ public final class MagicDashboardServer {
                     stationJson.addProperty("id", station.getHexId());
                     stationJson.addProperty("name", station.getName());
                     stationJson.addProperty("color", station.getColor() & 0xFFFFFF);
+                    final String code = org.justnoone.jme.rail.StationCodeRegistry.get(station.getId());
+                    if (!code.isEmpty()) {
+                        stationJson.addProperty("code", code);
+                    }
                     final org.mtr.core.data.Position center = station.getCenter();
                     stationJson.addProperty("x", center.getX());
                     stationJson.addProperty("z", center.getZ());

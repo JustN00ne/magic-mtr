@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=south,plate=false": {
+      "model": "jme:block/car_stop_marker_de_white"
+    },
+    "facing=south,plate=true": {
+      "model": "jme:block/car_stop_marker_de_white_plate"
+    },
+    "facing=west,plate=false": {
+      "model": "jme:block/car_stop_marker_de_white",
+      "y": 90
+    },
+    "facing=west,plate=true": {
+      "model": "jme:block/car_stop_marker_de_white_plate",
+      "y": 90
+    },
+    "facing=north,plate=false": {
+      "model": "jme:block/car_stop_marker_de_white",
+      "y": 180
+    },
+    "facing=north,plate=true": {
+      "model": "jme:block/car_stop_marker_de_white_plate",
+      "y": 180
+    },
+    "facing=east,plate=false": {
+      "model": "jme:block/car_stop_marker_de_white",
+      "y": 270
+    },
+    "facing=east,plate=true": {
+      "model": "jme:block/car_stop_marker_de_white_plate",
+      "y": 270
+    }
+  }
+}

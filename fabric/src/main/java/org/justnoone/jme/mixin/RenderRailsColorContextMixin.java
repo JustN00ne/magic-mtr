@@ -26,7 +26,8 @@ public class RenderRailsColorContextMixin {
             remap = false
     )
     private static void jme$pushHeldSpeedColorForPreview(ClientWorld clientWorld, Rail rail, @Coerce Object renderState, float railWidth, CallbackInfo ci) {
-        if (!jme$hasColor(renderState) || !jme$isDraggingState(renderState)) {
+        // Runs for every rail every frame: the cheap enum check first, the reflective one only while dragging.
+        if (!jme$isDraggingState(renderState) || !jme$hasColor(renderState)) {
             MagicRailRenderContext.clear();
             return;
         }

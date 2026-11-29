@@ -1,4 +1,4 @@
-/* MAGIC map styles: applies map-style.yaml (served as /api/map-style) to rails, for the dashboard and the Livemap.
+/* MAGIC map styles: applies map-style.yaml (served as /api/map-style) to rails, for the web map (/).
    Rail properties come from map.yaml (/api/railways), the rails themselves (/api/rails) and the route paths
    MTR generated (/api/rail-routes). */
 (function(global){
@@ -24,7 +24,23 @@ function icon(name, fallbackText){
   return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
 }
 
-function fetchJson(url){ return fetch(url).then(function(r){ return r.json(); }); }
+/* A request that hangs on the server must not freeze the page: give up after FETCH_TIMEOUT_MS and treat
+   non-2xx answers as failures, so callers' .catch() fallbacks run. */
+var FETCH_TIMEOUT_MS = 12000;
+function fetchJson(url){
+  var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+  return fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
+    if (!r.ok) throw new Error(url + ' -> HTTP ' + r.status);
+    return r.json();
+  }).then(function(data){
+    if (timer) clearTimeout(timer);
+    return data;
+  }, function(err){
+    if (timer) clearTimeout(timer);
+    throw err;
+  });
+}
 
 /* ── map.yaml matching (track IDs, then routes, then area) ── */
 function matchDefinitions(rails, defs, railRoutes){
@@ -57,18 +73,49 @@ function matchDefinitions(rails, defs, railRoutes){
   return result;
 }
 
-/* Every property a style can use for one rail. */
-function railProps(rail, def, railRoutes){
+/* ── config/MAGIC/system/*.json (/api/system-data): one file per category ── */
+/* For every rail, the values of the first matching section of each category file (or the file's default), merged.
+   Returns { railId: { values: {...}, sections: { category: sectionName } } }. */
+function systemValues(rails, systemData, railRoutes){
+  var result = {}, cats = (systemData && systemData.categories) || {};
+  var names = Object.keys(cats).sort();
+  var defsByCat = {};
+  names.forEach(function(c){
+    defsByCat[c] = (cats[c].sections || []).filter(function(s){ return s && s.match; }).map(function(s){
+      return { name: s.name || '', match: s.match || {}, properties: s.values || {} };
+    });
+  });
+  rails.forEach(function(rail){
+    var values = {}, sections = {};
+    names.forEach(function(c){
+      var d = cats[c]['default'] || {};
+      Object.keys(d).forEach(function(k){ if (k.charAt(0) !== '_') values[k] = d[k]; });
+      var hit = defsByCat[c].length ? matchDefinitions([rail], defsByCat[c], railRoutes)[rail.id] : null;
+      if (hit) {
+        Object.keys(hit.properties).forEach(function(k){ values[k] = hit.properties[k]; });
+        sections[c] = hit.name;
+      }
+    });
+    result[rail.id] = { values: values, sections: sections };
+  });
+  return result;
+}
+
+/* Every property a style can use for one rail. Speeds, positions and routes come from MTR Core; everything else
+   from config/MAGIC/system/*.json (sys), then from a map.yaml entry (def) for older setups. */
+function railProps(rail, def, railRoutes, sys){
   var props = {};
   var mtrSpeed = Math.max(rail.speedLimit1 || 0, rail.speedLimit2 || 0);
   var onRoute = !!(railRoutes && railRoutes[rail.id] && railRoutes[rail.id].length);
   if (!onRoute) (rail.connectedNodes || []).forEach(function(n){ if (n.routes && n.routes.length) onRoute = true; });
   if (def && def.properties) Object.keys(def.properties).forEach(function(k){ props[k] = def.properties[k]; });
-  props.defined = !!def;
+  if (sys && sys.values) Object.keys(sys.values).forEach(function(k){ props[k] = sys.values[k]; });
+  props.defined = !!def || !!(sys && Object.keys(sys.sections || {}).length);
   props.mtrSpeed = mtrSpeed;
   props.onRoute = onRoute;
-  if (!(Number(props.maxspeed) > 0)) props.maxspeed = mtrSpeed;
-  if (def) {
+  /* The speed always comes from MTR Core (a map.yaml maxspeed is only used where MTR has none). */
+  props.maxspeed = mtrSpeed > 0 ? mtrSpeed : (Number(props.maxspeed) > 0 ? Number(props.maxspeed) : 0);
+  if (def || props.electrified != null) {
     /* map.yaml defaults (docs/wiki/MAGIC-RAILWAYS.md): electrified without a voltage is 3 kV DC, and an
        AC voltage without a frequency is 50 Hz. */
     var e = String(props.electrified == null ? 'none' : props.electrified).toLowerCase();
@@ -96,8 +143,13 @@ function matchesValue(cond, value){
   return String(value).toLowerCase() === String(cond).toLowerCase();
 }
 
+/* "when" is one set of conditions (all must hold) or a list of such sets (any one is enough). */
 function ruleMatches(rule, props){
   var when = rule.when || {};
+  if (Array.isArray(when)) {
+    for (var i = 0; i < when.length; i++) if (ruleMatches({ when: when[i] || {} }, props)) return true;
+    return !when.length;
+  }
   for (var k in when) if (Object.prototype.hasOwnProperty.call(when, k) && !matchesValue(when[k], props[k])) return false;
   return true;
 }
@@ -195,21 +247,27 @@ function legendSwatch(item){
 /* ── MapLibre rendering ── */
 function dashKey(dash){ return dash ? dash.join(',') : ''; }
 
-function railFeatures(rails, defsByRail, railRoutes, style, toLngLat, filterFn){
+function railFeatures(rails, defsByRail, railRoutes, style, toLngLat, filterFn, sysByRail){
   var features = [];
   rails.forEach(function(rail){
     var pts = rail.curvePoints;
     if (!pts || pts.length < 2) return;
-    var props = railProps(rail, defsByRail[rail.id], railRoutes);
+    var props = railProps(rail, defsByRail[rail.id], railRoutes, sysByRail && sysByRail[rail.id]);
     if (filterFn && !filterFn(rail, props)) return;
     var look = evaluate(style, props);
     if (look.hidden) return;
     features.push({
       type: 'Feature',
       properties: { id: rail.id, color: look.color, w: look.width, dash: dashKey(look.dash), text: look.text, name: props.defined && defsByRail[rail.id] ? (defsByRail[rail.id].name || '') : '' },
-      geometry: { type: 'LineString', coordinates: pts.map(function(p){ return toLngLat(p.x, p.z); }) }
+      geometry: { type: 'LineString', coordinates: pts.map(function(p){ return toLngLat(p.x, p.z); }) },
+      defined: props.defined
     });
   });
+  /* Far out the two tracks of a double track fall on the same pixels. When only one of them has system data (a
+     section listed one track), draw that one last, so the line keeps its colour instead of the "unknown" grey of
+     its twin depending on which came first. */
+  features.sort(function(a, b){ return (a.defined ? 1 : 0) - (b.defined ? 1 : 0); });
+  features.forEach(function(f){ delete f.defined; });
   return { type: 'FeatureCollection', features: features };
 }
 
@@ -223,11 +281,36 @@ function dashPatterns(style){
 
 /* Line width by zoom, scaled by the rule's width; "extra" widens it for the casing. MapLibre only allows a zoom
    interpolation at the top of an expression, so the extra goes inside each stop. */
+/* Zoom levels are written for the old projection; map-core.js shifts them to the block projection. */
+function zoomLevel(z){ return global.MagicMapCore ? global.MagicMapCore.Z(z) : z; }
 function widthExpr(extra){
   function at(base){ return ['+', extra, ['*', base, ['get', 'w']]]; }
-  return ['interpolate', ['linear'], ['zoom'], 2, at(1.6), 5, at(3), 9, at(6)];
+  return ['interpolate', ['linear'], ['zoom'], zoomLevel(2), at(1.6), zoomLevel(5), at(3), zoomLevel(9), at(6)];
 }
 var WIDTH = widthExpr(0);
+
+/* MapLibre measures dashes in line widths, and far out a line is under 2 px wide: a [2, 4] dash became 3 px dashes
+   with 6 px gaps, which (with the casing and anti-aliasing) read as one solid line. Far out the pattern is stretched so
+   every dash and gap stays at least MIN_DASH_PX long on screen; close in it is the pattern of map-style.yaml. */
+var MIN_DASH_PX = 7;
+function lineWidthAt(oldZoom){
+  var stops = [[2, 1.6], [5, 3], [9, 6]];
+  if (oldZoom <= stops[0][0]) return stops[0][1];
+  for (var i = 1; i < stops.length; i++) {
+    if (oldZoom <= stops[i][0]) { var a = stops[i - 1], b = stops[i]; return a[1] + (b[1] - a[1]) * (oldZoom - a[0]) / (b[0] - a[0]); }
+  }
+  return stops[stops.length - 1][1];
+}
+function dashExpr(dash){
+  var shortest = Math.min.apply(null, dash.filter(function(v){ return v > 0; }).concat([1]));
+  function scaled(oldZoom){
+    var k = Math.max(1, MIN_DASH_PX / (shortest * lineWidthAt(oldZoom)));
+    return ['literal', dash.map(function(v){ return Math.round(v * k * 100) / 100; })];
+  }
+  var e = ['step', ['zoom'], scaled(1)];
+  for (var z = 2; z <= 9; z++) e.push(zoomLevel(z), scaled(z));
+  return e;
+}
 
 /* Adds the rail layers for a style (removing those of the previous one) and returns their IDs. */
 function addRailLayers(map, sourceId, style, opts){
@@ -247,9 +330,9 @@ function addRailLayers(map, sourceId, style, opts){
   dashPatterns(style).forEach(function(d, i){
     add({ id: prefix + 'dash' + i, type: 'line', source: sourceId, filter: ['==', ['get', 'dash'], dashKey(d)],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': WIDTH, 'line-dasharray': d } });
+      paint: { 'line-color': ['get', 'color'], 'line-width': WIDTH, 'line-dasharray': dashExpr(d) } });
   });
-  add({ id: prefix + 'text', type: 'symbol', source: sourceId, minzoom: 5.5, filter: ['!=', ['get', 'text'], ''],
+  add({ id: prefix + 'text', type: 'symbol', source: sourceId, minzoom: zoomLevel(5.5), filter: ['!=', ['get', 'text'], ''],
     layout: { 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['get', 'text'], 'text-font': ['Open Sans Semibold'],
       'text-size': 11, 'text-keep-upright': true, 'text-max-angle': 30 },
     paint: { 'text-color': opts.textColor || '#585858', 'text-halo-color': opts.textHalo || '#ffffff', 'text-halo-width': 1.6 } });
@@ -287,6 +370,7 @@ global.MagicMapStyle = {
   icon: icon,
   fetchJson: fetchJson,
   matchDefinitions: matchDefinitions,
+  systemValues: systemValues,
   railProps: railProps,
   evaluate: evaluate,
   legend: legend,

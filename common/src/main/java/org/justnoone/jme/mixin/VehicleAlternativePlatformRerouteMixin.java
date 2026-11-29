@@ -625,7 +625,9 @@ public abstract class VehicleAlternativePlatformRerouteMixin implements Timetabl
             final PathData patchedCurrent = Utilities.getElement(candidateExtraData.immutablePath, currentIndex);
             final boolean patchedOpposite = patchedPrevious != null && patchedCurrent != null && patchedPrevious.isOppositeRail(patchedCurrent);
             final double patchedCheckRailProgress = railProgress + (patchedOpposite ? candidateExtraData.getTotalVehicleLength() : 0);
-            final double blockedAfterPatch = invoker.jme$railBlockedDistance(currentIndex, patchedCheckRailProgress, 0, vehiclePositions, true, false);
+            // Only a probe: a candidate that turns out blocked must not keep signal blocks reserved for this train (MTR
+            // reserves the blocks of the path it keeps on its next simulation step).
+            final double blockedAfterPatch = invoker.jme$railBlockedDistance(currentIndex, patchedCheckRailProgress, 0, vehiclePositions, false, false);
             if (blockedAfterPatch < 0) {
                 jme$alignTimetable(originalExtraData.immutablePath, candidateExtraData.immutablePath, currentIndex);
                 if (Main.LOGGER.isDebugEnabled()) {
@@ -820,7 +822,17 @@ public abstract class VehicleAlternativePlatformRerouteMixin implements Timetabl
         } catch (Throwable ignored) {
         }
 
-        return jme$copyVehicleExtraDataWithNewPath(baseExtraData, patchedPath, replaceStartIndex);
+        final VehicleExtraData patchedExtraData = jme$copyVehicleExtraDataWithNewPath(baseExtraData, patchedPath, replaceStartIndex);
+        // The copy is read back from JSON, so its path segments have no rail: PathData#getRail then gives a stand-in
+        // rail without signal colours or block reservations, and the train ran through signals (and into other trains)
+        // after taking an alternative platform. Link the copy's segments to the world's rails again.
+        if (patchedExtraData != null && patchedExtraData.immutablePath != null) {
+            try {
+                PathData.writePathCache(patchedExtraData.immutablePath, data, transportMode);
+            } catch (Throwable ignored) {
+            }
+        }
+        return patchedExtraData;
     }
 
     @Unique

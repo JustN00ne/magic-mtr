@@ -22,6 +22,9 @@ public final class MagicConfigReloader {
         AlternativePlatformRegistry.reloadFromDisk();
         DepotCancellationRegistry.reloadFromDisk();
         PlatformStopPositionRegistry.reloadFromDisk();
+        org.justnoone.jme.rail.StationCodeRegistry.reloadFromDisk();
+        org.justnoone.jme.rail.RouteWaypointRegistry.reloadFromDisk();
+        org.justnoone.jme.rail.CarStopMarkerRegistry.reloadFromDisk();
         DashboardAuth.loadConfig();
 
         return new ReloadResult(

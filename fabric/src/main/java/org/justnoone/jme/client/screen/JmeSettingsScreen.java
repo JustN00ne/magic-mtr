@@ -142,10 +142,10 @@ public class JmeSettingsScreen extends ScreenExtension {
         buildSystemMapTab();
         buildTrackColorsTab();
 
-        doneButton = new ButtonWidgetExtension(panelX + panelWidth - 88, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Done"), button -> onDone());
+        doneButton = new MagicButton(panelX + panelWidth - 88, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Done"), button -> onDone());
         addChild(new ClickableWidget(doneButton));
 
-        cancelButton = new ButtonWidgetExtension(panelX + panelWidth - 168, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Cancel"), button -> onClose2());
+        cancelButton = new MagicButton(panelX + panelWidth - 168, panelY + panelHeight - 30, 74, 20, TextHelper.literal("Cancel"), button -> onClose2());
         addChild(new ClickableWidget(cancelButton));
 
         for (final Tab tab : Tab.values()) {
@@ -177,7 +177,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         }
         int rowY = 0;
 
-        speedUnitButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getSpeedUnitLabel(), button -> {
+        speedUnitButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getSpeedUnitLabel(), button -> {
             useMph = !useMph;
             button.setMessage(Text.cast(getSpeedUnitLabel()));
         });
@@ -185,7 +185,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(speedUnitButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        inWorldSpeedTextButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getInWorldSpeedTextLabel(), button -> {
+        inWorldSpeedTextButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getInWorldSpeedTextLabel(), button -> {
             inWorldSpeedTextEnabled = !inWorldSpeedTextEnabled;
             button.setMessage(Text.cast(getInWorldSpeedTextLabel()));
         });
@@ -193,7 +193,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(inWorldSpeedTextButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        cameraTiltButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getCameraTiltLabel(), button -> {
+        cameraTiltButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getCameraTiltLabel(), button -> {
             cameraTiltEnabled = !cameraTiltEnabled;
             button.setMessage(Text.cast(getCameraTiltLabel()));
             updateDynamicStates();
@@ -230,7 +230,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         }
         int rowY = 0;
 
-        routeListModeButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getRouteListModeLabel(), button -> {
+        routeListModeButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getRouteListModeLabel(), button -> {
             routeListMode = routeListMode == JmeConfig.DashboardRouteListMode.FOLDERS ? JmeConfig.DashboardRouteListMode.FLAT : JmeConfig.DashboardRouteListMode.FOLDERS;
             button.setMessage(Text.cast(getRouteListModeLabel()));
         });
@@ -238,7 +238,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(routeListModeButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        mapAutoSaveButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getMapAutoSaveLabel(), button -> {
+        mapAutoSaveButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getMapAutoSaveLabel(), button -> {
             dashboardMapAutoSaveEnabled = !dashboardMapAutoSaveEnabled;
             button.setMessage(Text.cast(getMapAutoSaveLabel()));
         });
@@ -246,7 +246,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(mapAutoSaveButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        alternativePlatformsButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getAlternativePlatformsLabel(), button -> {
+        alternativePlatformsButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getAlternativePlatformsLabel(), button -> {
             alternativePlatformsEnabled = !alternativePlatformsEnabled;
             button.setMessage(Text.cast(getAlternativePlatformsLabel()));
         });
@@ -254,7 +254,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(alternativePlatformsButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        dashboardRailOverlayButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getDashboardRailOverlayLabel(), button -> {
+        dashboardRailOverlayButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getDashboardRailOverlayLabel(), button -> {
             dashboardRailOverlayMode = nextOverlayMode(dashboardRailOverlayMode);
             button.setMessage(Text.cast(getDashboardRailOverlayLabel()));
             updateDynamicStates();
@@ -291,7 +291,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         }
         int rowY = 0;
 
-        systemMapOverlayCacheButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getSystemMapOverlayCacheLabel(), button -> {
+        systemMapOverlayCacheButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getSystemMapOverlayCacheLabel(), button -> {
             systemMapOverlayCacheEnabled = !systemMapOverlayCacheEnabled;
             button.setMessage(Text.cast(getSystemMapOverlayCacheLabel()));
             updateDynamicStates();
@@ -300,7 +300,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(systemMapOverlayCacheButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        systemMapOverlayCachePersistButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getSystemMapOverlayCachePersistLabel(), button -> {
+        systemMapOverlayCachePersistButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getSystemMapOverlayCachePersistLabel(), button -> {
             systemMapOverlayCachePersistEnabled = !systemMapOverlayCachePersistEnabled;
             button.setMessage(Text.cast(getSystemMapOverlayCachePersistLabel()));
         });
@@ -308,7 +308,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(systemMapOverlayCachePersistButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        systemMapLanguageDisplayButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getSystemMapLanguageDisplayLabel(), button -> {
+        systemMapLanguageDisplayButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getSystemMapLanguageDisplayLabel(), button -> {
             systemMapLanguageDisplay = nextLanguageDisplay(systemMapLanguageDisplay);
             button.setMessage(Text.cast(getSystemMapLanguageDisplayLabel()));
         });
@@ -326,7 +326,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         }
         int rowY = 0;
 
-        trackColorModeButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getTrackColorModeLabel(), button -> {
+        trackColorModeButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getTrackColorModeLabel(), button -> {
             trackColorMode = nextTrackColorMode(trackColorMode);
             button.setMessage(Text.cast(getTrackColorModeLabel()));
             updateDynamicStates();
@@ -335,12 +335,12 @@ public class JmeSettingsScreen extends ScreenExtension {
         state.addEntry(trackColorModeButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        editCustomGradientButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, getEditCustomGradientLabel(), button -> openCustomGradientEditor());
+        editCustomGradientButton = new MagicButton(0, 0, 0, ROW_HEIGHT, getEditCustomGradientLabel(), button -> openCustomGradientEditor());
         addChild(new ClickableWidget(editCustomGradientButton));
         state.addEntry(editCustomGradientButton, rowY, ROW_HEIGHT);
         rowY += ROW_HEIGHT + ROW_GAP;
 
-        resetCustomGradientButton = new ButtonWidgetExtension(0, 0, 0, ROW_HEIGHT, TextHelper.literal("Reset Custom Gradient"), button -> {
+        resetCustomGradientButton = new MagicButton(0, 0, 0, ROW_HEIGHT, TextHelper.literal("Reset Custom Gradient"), button -> {
             trackColorCustomGradientStops = jme$defaultCustomGradientStops();
             if (editCustomGradientButton != null) {
                 editCustomGradientButton.setMessage2(Text.cast(getEditCustomGradientLabel()));
@@ -427,20 +427,10 @@ public class JmeSettingsScreen extends ScreenExtension {
     }
 
     private void drawPanel(GraphicsHolder graphicsHolder) {
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight, headerHeight);
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
         guiDrawing.beginDrawingRectangle();
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xB0101010);
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + headerHeight, 0x60000000);
-
-        // Border.
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + 1, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX, panelY + panelHeight - 1, panelX + panelWidth, panelY + panelHeight, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX, panelY, panelX + 1, panelY + panelHeight, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(panelX + panelWidth - 1, panelY, panelX + panelWidth, panelY + panelHeight, 0xFF2B2B2B);
-
-        // Content divider.
-        guiDrawing.drawRectangle(panelX, contentTop - 6, panelX + panelWidth, contentTop - 5, 0x332B2B2B);
-
+        MagicUiStyle.drawDivider(guiDrawing, panelX + 1, panelX + panelWidth - 1, contentTop - 6);
         guiDrawing.finishDrawingRectangle();
     }
 
@@ -452,20 +442,7 @@ public class JmeSettingsScreen extends ScreenExtension {
             final boolean active = hitbox.tab == currentTab;
             final boolean hovered = mouseX >= hitbox.x && mouseX <= hitbox.x + hitbox.width && mouseY >= hitbox.y && mouseY <= hitbox.y + hitbox.height;
 
-            final int bg = active ? 0xCC1C1C20 : 0x88202024;
-            final int bgHover = active ? 0xDD24242A : 0xAA2A2A30;
-            final int border = 0xFF2B2B2B;
-            final int fill = hovered ? bgHover : bg;
-
-            guiDrawing.drawRectangle(hitbox.x, hitbox.y, hitbox.x + hitbox.width, hitbox.y + hitbox.height, fill);
-            guiDrawing.drawRectangle(hitbox.x, hitbox.y, hitbox.x + hitbox.width, hitbox.y + 1, border);
-            guiDrawing.drawRectangle(hitbox.x, hitbox.y, hitbox.x + 1, hitbox.y + hitbox.height, border);
-            guiDrawing.drawRectangle(hitbox.x + hitbox.width - 1, hitbox.y, hitbox.x + hitbox.width, hitbox.y + hitbox.height, border);
-
-            // Active tab looks "raised": omit bottom border so it blends into the header.
-            if (!active) {
-                guiDrawing.drawRectangle(hitbox.x, hitbox.y + hitbox.height - 1, hitbox.x + hitbox.width, hitbox.y + hitbox.height, border);
-            }
+            MagicUiStyle.drawTab(guiDrawing, hitbox.x, hitbox.y, hitbox.width, hitbox.height, active, hovered);
         }
 
         guiDrawing.finishDrawingRectangle();
@@ -475,7 +452,7 @@ public class JmeSettingsScreen extends ScreenExtension {
         for (final TabHitbox hitbox : tabHitboxes) {
             final int textX = hitbox.x + (hitbox.width - GraphicsHolder.getTextWidth(hitbox.tab.label)) / 2;
             final int textY = hitbox.y + (hitbox.height - 8) / 2;
-            graphicsHolder.drawText(TextHelper.literal(hitbox.tab.label), textX, textY, 0xFFFFFF, false, GraphicsHolder.getDefaultLight());
+            graphicsHolder.drawText(TextHelper.literal(hitbox.tab.label), textX, textY, hitbox.tab == currentTab ? MagicUiStyle.TEXT : MagicUiStyle.TEXT_SECONDARY, false, GraphicsHolder.getDefaultLight());
         }
     }
 
@@ -577,8 +554,8 @@ public class JmeSettingsScreen extends ScreenExtension {
         final int thumbY2 = thumbY1 + thumbHeight;
 
         final boolean hovered = mouseX >= trackX1 && mouseX <= trackX2 && mouseY >= thumbY1 && mouseY <= thumbY2;
-        final int trackColor = 0x33000000;
-        final int thumbColor = hovered ? 0xAAFFFFFF : 0x77FFFFFF;
+        final int trackColor = 0x60000000;
+        final int thumbColor = hovered ? MagicUiStyle.COLOR_ACCENT_LIGHT : MagicUiStyle.COLOR_SCROLL_THUMB;
 
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
         guiDrawing.beginDrawingRectangle();

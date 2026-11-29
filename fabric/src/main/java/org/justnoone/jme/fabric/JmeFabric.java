@@ -15,6 +15,7 @@ import org.justnoone.jme.item.ModItems;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import org.justnoone.jme.network.MagicRailNetworking;
 import org.justnoone.jme.network.MagicRouteStateSync;
+import org.justnoone.jme.network.MagicVersionCheck;
 import org.justnoone.jme.config.MagicConfigReloader;
 import org.justnoone.jme.dashboard.MagicDashboardServer;
 import org.justnoone.jme.systemmap.SystemMapOverlayCacheStore;
@@ -39,15 +40,24 @@ public class JmeFabric implements ModInitializer {
         Jme.init(registry);
         registry.init();
         MagicRailNetworking.registerServer();
+        // Players need the server's exact MAGIC version to join (since 1.6.0).
+        MagicVersionCheck.registerServer();
         MagicServerCommands.register();
         CrossingLinkerHandler.register();
         CrossingConfigPackets.register();
         CrossingTicker.register();
+        // Car stop markers: right-click opens their screen; markers whose block is gone are removed.
+        org.justnoone.jme.block.CarStopMarkerInteraction.register();
+        // Samples loaded chunks around players for the web map's world underlay.
+        org.justnoone.jme.dashboard.TileRenderer.register();
+        // Players online, for the web map's player list.
+        org.justnoone.jme.dashboard.DashboardPlayerSampler.register();
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             final MagicConfigReloader.ReloadResult result = MagicConfigReloader.reloadAllFromDisk();
             LOGGER.info("[MAGIC] Reloaded config on server start: {}", result.toDebugString());
             SystemMapOverlayCacheStore.onServerStarted(server);
+            org.justnoone.jme.dashboard.TileRenderer.onServerStarted(SystemMapOverlayCacheStore.getWorldKey());
             MagicDashboardServer.setTileProvider((x, z, zoom) -> org.justnoone.jme.dashboard.TileRenderer.getTile(server, x, z, zoom));
             // Dedicated servers listen on all interfaces so players can open http://<server-ip>:8088/livemap.
             MagicDashboardServer.start(FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.SERVER);
@@ -58,6 +68,8 @@ public class JmeFabric implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             MagicDashboardServer.stop();
+            org.justnoone.jme.dashboard.TileRenderer.saveAll();
+            org.justnoone.jme.dashboard.DashboardPlayerSampler.clear();
             SystemMapOverlayCacheStore.onServerStopping();
         });
     }

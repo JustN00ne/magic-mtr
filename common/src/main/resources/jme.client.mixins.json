@@ -19,6 +19,7 @@
         "EditRouteScreenRouteTypesMixin",
         "EditRouteScreenTimetableMixin",
         "EditNameColorScreenBaseAccessor",
+        "EditStationScreenCodeMixin",
         "GameRendererTiltMixin",
         "MtrRegistryHideRailsMixin",
         "RailTypeMixin",
@@ -31,9 +32,12 @@
         "SavedRailScreenBaseAccessor",
         "PlatformScreenStopPositionMixin",
         "SidingScreenMixin",
+        "SignalAspectStateAccessor",
         "TranslationHolderVehicleSpeedMixin",
         "WidgetMapAccessor",
-        "WidgetMapRouteOverlayMixin"
+        "WidgetMapRemoteWorldMixin",
+        "WidgetMapRouteOverlayMixin",
+        "WidgetMapRouteWaypointMixin"
     ],
     "injectors": {
         "defaultRequire": 1

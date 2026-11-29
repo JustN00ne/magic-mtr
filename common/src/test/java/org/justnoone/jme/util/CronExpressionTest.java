@@ -24,7 +24,7 @@ class CronExpressionTest {
     @Test
     void everyThirtyMinutesFromFiveToElevenOnWeekdays() {
         final CronExpression cron = CronExpression.parse("*/30 5-23 * * 1-5");
-        assertEquals(38, cron.getMinutesOfDay().length);
+        assertEquals(38, cron.getSecondsOfDay().length);
         assertTrue(cron.matches(MONDAY.withHour(5)));
         assertTrue(cron.matches(MONDAY.withHour(23).withMinute(30)));
         assertFalse(cron.matches(MONDAY.withHour(4).withMinute(30)));
@@ -37,7 +37,7 @@ class CronExpressionTest {
     @Test
     void quarterHourList() {
         final CronExpression cron = CronExpression.parse("0,15,30,45 * * * *");
-        assertEquals(96, cron.getMinutesOfDay().length);
+        assertEquals(96, cron.getSecondsOfDay().length);
         assertFalse(cron.hasDateRestriction());
         assertTrue(cron.matches(MONDAY.withHour(13).withMinute(45)));
         assertFalse(cron.matches(MONDAY.withHour(13).withMinute(46)));
@@ -46,7 +46,7 @@ class CronExpressionTest {
     @Test
     void christmasMidnight() {
         final CronExpression cron = CronExpression.parse("0 0 25 12 *");
-        assertArrayEquals(new int[]{0}, cron.getMinutesOfDay());
+        assertArrayEquals(new int[]{0}, cron.getSecondsOfDay());
         assertTrue(cron.matches(LocalDateTime.of(2026, 12, 25, 0, 0)));
         assertFalse(cron.matches(LocalDateTime.of(2026, 12, 24, 0, 0)));
         assertEquals(LocalDateTime.of(2026, 12, 25, 0, 0), cron.next(MONDAY));
@@ -57,10 +57,10 @@ class CronExpressionTest {
     void namesStepsAndMacros() {
         assertTrue(CronExpression.parse("0 8 * jan-mar MON,wed").matches(LocalDateTime.of(2027, 2, 3, 8, 0)));
         assertTrue(CronExpression.parse("0 0 * * 7").matches(LocalDateTime.of(2026, 10, 25, 0, 0)), "7 is Sunday");
-        assertArrayEquals(new int[]{10, 25, 40, 55}, CronExpression.parse("10/15 0 * * *").getMinutesOfDay());
-        assertArrayEquals(new int[]{60, 180, 300}, CronExpression.parse("0 1-5/2 * * *").getMinutesOfDay());
-        assertEquals(24, CronExpression.parse("@hourly").getMinutesOfDay().length);
-        assertEquals(1, CronExpression.parse("@daily").getMinutesOfDay().length);
+        assertArrayEquals(new int[]{600, 1500, 2400, 3300}, CronExpression.parse("10/15 0 * * *").getSecondsOfDay());
+        assertArrayEquals(new int[]{3600, 10800, 18000}, CronExpression.parse("0 1-5/2 * * *").getSecondsOfDay());
+        assertEquals(24, CronExpression.parse("@hourly").getSecondsOfDay().length);
+        assertEquals(1, CronExpression.parse("@daily").getSecondsOfDay().length);
         assertTrue(CronExpression.parse("@weekly").matches(LocalDateTime.of(2026, 10, 25, 0, 0)));
         assertTrue(CronExpression.parse("  0   12 * * ? ").matches(MONDAY.withHour(12)));
     }
@@ -90,8 +90,66 @@ class CronExpressionTest {
         assertThrows(IllegalArgumentException.class, () -> CronExpression.parse("1,,2 * * * *"));
         assertThrows(IllegalArgumentException.class, () -> CronExpression.parse("abc * * * *"));
         assertThrows(IllegalArgumentException.class, () -> CronExpression.parse("@reboot"));
-        assertNotNull(CronExpression.validate("* * * * * *"));
+        assertNotNull(CronExpression.validate("* * * * * *"), "86400 departures a day is too many");
+        assertNotNull(CronExpression.validate("* * * * * * *"));
+        assertNotNull(CronExpression.validate("60 * * * * *"));
+        assertNotNull(CronExpression.validate("0 8 * * *; nope"));
+        assertNotNull(CronExpression.validate(" ; ; "));
         assertNull(CronExpression.validate("*/30 5-23 * * 1-5"));
+    }
+
+    @Test
+    void secondsField() {
+        final CronExpression cron = CronExpression.parse("30 */20 6 * * *");
+        assertArrayEquals(new int[]{6 * 3600 + 30, 6 * 3600 + 20 * 60 + 30, 6 * 3600 + 40 * 60 + 30}, cron.getSecondsOfDay());
+        assertTrue(cron.matches(MONDAY.withHour(6).withMinute(20).withSecond(30)));
+        assertFalse(cron.matches(MONDAY.withHour(6).withMinute(20)), "second 0 is not scheduled");
+        assertEquals(MONDAY.withHour(6).withSecond(30), cron.next(MONDAY));
+        assertEquals(MONDAY.withHour(6).withMinute(20).withSecond(30), cron.next(MONDAY.withHour(6).withSecond(30)));
+        // Five fields fire at second 0 only.
+        assertFalse(CronExpression.parse("0 8 * * *").matches(MONDAY.withHour(8).withSecond(1)));
+        assertEquals(MONDAY.withHour(8), CronExpression.parse("0 8 * * *").next(MONDAY.withHour(7).withMinute(59).withSecond(59)));
+        assertArrayEquals(new int[]{0, 15, 30, 45}, CronExpression.parse("*/15 0 0 * * *").getSecondsOfDay());
+    }
+
+    @Test
+    void severalSchedules() {
+        final CronExpression cron = CronExpression.parse("*/15 6-8 * * 1-5;0 10 * * *\n 30 0 12 * * SAT");
+        assertEquals(3, cron.getScheduleCount());
+        assertEquals("*/15 6-8 * * 1-5; 0 10 * * *; 30 0 12 * * SAT", cron.getExpression());
+        assertEquals(12 + 1 + 1, cron.getSecondsOfDay().length);
+        assertTrue(cron.matches(MONDAY.withHour(6).withMinute(45)));
+        assertFalse(cron.matches(MONDAY.plusDays(5).withHour(6).withMinute(45)), "weekday schedule on Saturday");
+        assertTrue(cron.matches(MONDAY.plusDays(5).withHour(10)), "daily schedule on Saturday");
+        assertTrue(cron.matches(MONDAY.plusDays(5).withHour(12).withSecond(30)));
+        assertFalse(cron.matches(MONDAY.withHour(12).withSecond(30)), "Saturday-only schedule on Monday");
+        assertTrue(cron.hasDateRestriction());
+        // The earliest next time across the schedules.
+        assertEquals(MONDAY.withHour(10), cron.next(MONDAY.withHour(8).withMinute(45)));
+        // Overlapping schedules give each time once.
+        assertArrayEquals(new int[]{8 * 3600}, CronExpression.parse("0 8 * * *; 0 8 * * 1-5").getSecondsOfDay());
+        // Trailing separators are fine.
+        assertEquals(1, CronExpression.parse("0 8 * * *;").getScheduleCount());
+    }
+
+    @Test
+    void oneDepartureTimePerLine() {
+        // Departures at irregular times, one expression per line as in a crontab.
+        final CronExpression cron = CronExpression.parse("49 6 * * 1-5\n52 10 * * 1-5\r\n45 16 * * 1-5\n51 18 * * 1-5\n");
+        assertEquals(4, cron.getScheduleCount());
+        assertArrayEquals(new int[]{(6 * 60 + 49) * 60, (10 * 60 + 52) * 60, (16 * 60 + 45) * 60, (18 * 60 + 51) * 60}, cron.getSecondsOfDay());
+        assertEquals(MONDAY.withHour(10).withMinute(52), cron.next(MONDAY.withHour(6).withMinute(49)));
+        assertEquals(MONDAY.plusDays(7).withHour(6).withMinute(49), cron.next(MONDAY.plusDays(4).withHour(18).withMinute(51)), "Friday evening to Monday");
+        assertEquals(cron.getExpression(), CronExpression.parse("49 6 * * 1-5; 52 10 * * 1-5; 45 16 * * 1-5; 51 18 * * 1-5").getExpression());
+    }
+
+    @Test
+    void realTimeDeparturesKeepSeconds() {
+        final long now = ZonedDateTime.of(MONDAY, ZoneOffset.UTC).toInstant().toEpochMilli();
+        assertArrayEquals(new long[]{6 * 3_600_000L + 45_000L, 7 * 3_600_000L}, CronTimetables.realTimeDepartures(CronExpression.parse("45 0 8 * * *; 0 9 * * *"), ZoneId.of("+02:00"), now));
+        final long departure = ZonedDateTime.of(2026, 10, 19, 6, 0, 45, 0, ZoneOffset.UTC).toInstant().toEpochMilli();
+        assertTrue(CronTimetables.isScheduled(CronExpression.parse("45 0 8 * * *"), ZoneId.of("+02:00"), departure));
+        assertFalse(CronTimetables.isScheduled(CronExpression.parse("45 0 8 * * *"), ZoneId.of("+02:00"), departure - 45_000L));
     }
 
     @Test

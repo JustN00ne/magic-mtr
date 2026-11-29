@@ -39,6 +39,11 @@ public final class MagicConfigPaths {
         return target;
     }
 
+    /** {@code config/MAGIC/system/}: per-category rail data for the web map (electrification.json, gauge.json, ...). */
+    public static Path resolveSystemDir() {
+        return CONFIG_ROOT.resolve("system");
+    }
+
     public static Path resolveExportFile(String fileName) {
         final Path target = EXPORT_DIR.resolve(fileName);
         try {

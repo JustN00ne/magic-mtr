@@ -103,6 +103,8 @@ public final class MagicServerCommands {
 
     private static LiteralArgumentBuilder<ServerCommandSource> buildRootCommand() {
         return CommandManager.literal("magic")
+                // The one way to sign in on the web map (and so into its editor for config/MAGIC/system/):
+                // a 6-digit code to type on any device, and a link that signs in on this computer.
                 .then(CommandManager.literal("auth")
                         .executes(context -> generateAuthCode(context.getSource())))
                 .then(CommandManager.literal("waypoint")
@@ -226,16 +228,34 @@ public final class MagicServerCommands {
         return Command.SINGLE_SUCCESS;
     }
 
+    /**
+     * {@code /magic auth}: signs the player in on the web map. The 6-digit code (valid 5 minutes, once) can be typed on
+     * any device, a phone too; clicking it copies it. Where the map's address is known, a link (valid 10 minutes,
+     * once) opens the map signed in, with the editor open for players who may edit.
+     */
     private static int generateAuthCode(ServerCommandSource source) {
         try {
             final net.minecraft.server.network.ServerPlayerEntity player = source.getPlayer();
             final java.util.UUID uuid = player.getUuid();
-            final String username = player.getName().getString();
-            final boolean isAdmin = source.hasPermissionLevel(2);
+            final String username = player.getGameProfile().getName();
+            final org.justnoone.jme.dashboard.DashboardAuthConfig authConfig = DashboardAuth.getConfig();
+            final boolean isAdmin = source.hasPermissionLevel(authConfig.getOpLevel());
+            final boolean canEdit = isAdmin || authConfig.isEditor(uuid);
 
             final String code = DashboardAuth.generateCode(uuid, username, isAdmin);
-            sendFeedback(source, "§a[MAGIC] Auth code: §e" + code + "§a (expires in 5 min)");
-            sendFeedback(source, "§7Paste into the MAGIC web map (port " + org.justnoone.jme.dashboard.MagicDashboardServer.PORT + ") to authenticate.");
+            final String base = mapAddress();
+            sendFeedback(source, "§a[MAGIC] Web map sign-in code (5 min, once). Click it to copy:");
+            sendFeedback(source, org.justnoone.jme.compat.McCompat.copyable("   " + code + "   ", code, "Click to copy " + code));
+            if (!canEdit) {
+                sendFeedback(source, "§7You may view the map; to edit it, an admin can add you to the editors in config/MAGIC/configs/dashboard_auth.json.");
+            } else if (base.isEmpty()) {
+                sendFeedback(source, "§7Open the MAGIC map (port " + org.justnoone.jme.dashboard.MagicDashboardServer.serverConfig().port + "), click the pencil and enter the code.");
+                sendFeedback(source, "§7(An admin can set \"publicUrl\" in config/MAGIC/configs/dashboard_server.json to get a link here.)");
+            } else {
+                final String token = DashboardAuth.generateLinkToken(uuid, username, isAdmin);
+                sendFeedback(source, "§7Or open the map editor directly (10 min, once):");
+                sendFeedback(source, org.justnoone.jme.compat.McCompat.link("Open the map editor", base + "/?editor=" + token));
+            }
             return Command.SINGLE_SUCCESS;
         } catch (Exception e) {
             sendFeedback(source, "§c[MAGIC] Failed to generate auth code: " + e.getMessage());
@@ -243,8 +263,26 @@ public final class MagicServerCommands {
         }
     }
 
+    /** The web map's address for links in chat, or "" when unknown (dedicated server without "publicUrl"). */
+    private static String mapAddress() {
+        final org.justnoone.jme.dashboard.DashboardServerConfig config = org.justnoone.jme.dashboard.MagicDashboardServer.serverConfig();
+        String base = config.publicUrl == null ? "" : config.publicUrl.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        // Singleplayer / LAN host: the map runs on this computer. (ServerCommandSource.getServer() is not in 1.16.)
+        final boolean dedicated = net.fabricmc.loader.api.FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.SERVER;
+        if (base.isEmpty() && !dedicated) {
+            base = "http://localhost:" + config.port;
+        }
+        return base;
+    }
+
     private static void sendFeedback(ServerCommandSource source, String message) {
-        final Text text = Text.of(message);
+        sendFeedback(source, Text.of(message));
+    }
+
+    private static void sendFeedback(ServerCommandSource source, Text text) {
         // sendFeedback takes a Text up to 1.19.4 and a Supplier<Text> from 1.20. Matched by signature, not by name:
         // released jars use intermediary names, so getMethod("sendFeedback", ...) found nothing and every /magic
         // reply was dropped. It is the only public void (Text|Supplier, boolean) method of ServerCommandSource.

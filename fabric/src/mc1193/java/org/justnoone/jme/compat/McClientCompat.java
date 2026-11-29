@@ -68,4 +68,12 @@ public final class McClientCompat {
             return AxleCounterModel.TEXTURE;
         }
     }
+
+    /** Sends a command (without the leading slash) to the server, as if typed in chat. */
+    public static void sendServerCommand(String command) {
+        final net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+        if (client.getNetworkHandler() != null) {
+            client.getNetworkHandler().sendChatCommand(command);
+        }
+    }
 }

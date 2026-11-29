@@ -39,6 +39,9 @@ public class RenderCrossing<T extends BlockEntityExtension> extends BlockEntityR
         final BlockPos pos = blockEntity.getPos2();
         final float yawDegrees = MODEL_FRONT_YAW - BlockCrossingLights.getFrontYaw(state);
         final int lamp = state.contains(lampProperty) ? state.get(lampProperty) : 0;
+        if (MagicBlockEntityRenderDistance.isBehindCamera(pos, 5)) {
+            return;
+        }
         final StoredMatrixTransformations transformations = new StoredMatrixTransformations(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         transformations.add(holder -> {
             if (yawDegrees != 0) {
@@ -53,5 +56,10 @@ public class RenderCrossing<T extends BlockEntityExtension> extends BlockEntityR
     @Override
     public boolean rendersOutsideBoundingBox2(T blockEntity) {
         return true;
+    }
+
+    @Override
+    public int getRenderDistance2() {
+        return MagicBlockEntityRenderDistance.blocks();
     }
 }

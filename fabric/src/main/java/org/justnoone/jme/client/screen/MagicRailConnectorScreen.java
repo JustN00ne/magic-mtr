@@ -29,7 +29,6 @@ import org.mtr.mod.resource.VehicleResourceCache;
 public class MagicRailConnectorScreen extends ScreenExtension {
 
     private static final Identifier RAIL_PREVIEW_TEXTURE = new Identifier("mtr", "textures/block/rail_preview.png");
-    private static final int PREVIEW_MASK_COLOR = 0xFF101010;
     private static final int PREVIEW_RAIL_HALF_LENGTH = 18;
     private static final String[] SP1900_VEHICLE_ID_CANDIDATES = {
             "sp1900_hk_trailer",
@@ -104,10 +103,10 @@ public class MagicRailConnectorScreen extends ScreenExtension {
         speedSlider.setMessage2(Text.cast(TextHelper.literal(JmeConfig.formatSpeedLabel(speedKmh))));
         addChild(new ClickableWidget(speedSlider));
 
-        styleButton = new ButtonWidgetExtension(rightX, panelY + 62, rightWidth, 20, getStyleButtonLabel(), button -> openStyleScreen());
+        styleButton = new MagicButton(rightX, panelY + 62, rightWidth, 20, getStyleButtonLabel(), button -> openStyleScreen());
         addChild(new ClickableWidget(styleButton));
 
-        final ButtonWidgetExtension easingButton = new ButtonWidgetExtension(rightX, panelY + 96, rightWidth, 20, getEasingButtonLabel(), button -> {
+        final ButtonWidgetExtension easingButton = new MagicButton(rightX, panelY + 96, rightWidth, 20, getEasingButtonLabel(), button -> {
             shape = MagicRailConstants.nextShape(shape);
             button.setMessage(Text.cast(getEasingButtonLabel()));
         });
@@ -120,14 +119,14 @@ public class MagicRailConnectorScreen extends ScreenExtension {
         addChild(new ClickableWidget(tiltMiddleSlider));
         addChild(new ClickableWidget(tiltEndSlider));
 
-        previewTrainToggleButton = new ButtonWidgetExtension(previewX + previewW - 18, previewY + 4, 14, 14, getPreviewTrainToggleLabel(), button -> {
+        previewTrainToggleButton = new MagicButton(previewX + previewW - 18, previewY + 4, 14, 14, getPreviewTrainToggleLabel(), button -> {
             previewTrainVisible = !previewTrainVisible;
             button.setMessage(Text.cast(getPreviewTrainToggleLabel()));
             previewAnimationStartMillis = System.currentTimeMillis();
         });
         addChild(new ClickableWidget(previewTrainToggleButton));
 
-        final ButtonWidgetExtension doneButton = new ButtonWidgetExtension(rightX + rightWidth - 86, panelY + panelHeight - 28, 86, 20, TextHelper.literal("Done"), button -> {
+        final ButtonWidgetExtension doneButton = new MagicButton(rightX + rightWidth - 86, panelY + panelHeight - 28, 86, 20, TextHelper.literal("Done"), button -> {
             saveNow();
             onClose2();
         });
@@ -147,52 +146,55 @@ public class MagicRailConnectorScreen extends ScreenExtension {
         final int rightWidth = panelWidth - leftWidth - 28;
 
         final GuiDrawing guiDrawing = new GuiDrawing(graphicsHolder);
+        MagicUiStyle.fillPanelBody(guiDrawing, panelX, panelY, panelWidth, panelHeight, MagicUiStyle.NO_CLIP);
         guiDrawing.beginDrawingRectangle();
-        guiDrawing.drawRectangle(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xB0101010);
 
         final int previewX = panelX + 8;
         final int previewY = panelY + 8;
         final int previewW = leftWidth - 16;
         final int previewH = panelHeight - 16;
 
-        guiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + previewH, 0xFF000000);
+        guiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + previewH, MagicUiStyle.COLOR_INSET);
         guiDrawing.finishDrawingRectangle();
 
-        graphicsHolder.drawText(TextHelper.literal("Preview"), previewX + 6, previewY + 6, 0xFFFFFF, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Preview"), previewX + 6, previewY + 6, MagicUiStyle.TEXT, true, GraphicsHolder.getDefaultLight());
         jme$withScissor(previewX + 2, previewY + 2, previewW - 4, previewH - 4, () -> drawPreview3D(graphicsHolder, previewX + 8, previewY + 24, previewW - 16, previewH - 32, delta));
+        // Cover whatever the 3D preview drew outside its frame with the panel again (its gradient and rounded border).
+        MagicUiStyle.fillPanelBody(guiDrawing, panelX, panelY, panelWidth, panelHeight, new int[]{panelX, panelY, previewX, panelY + panelHeight});
+        MagicUiStyle.fillPanelBody(guiDrawing, panelX, panelY, panelWidth, panelHeight, new int[]{previewX + previewW, panelY, panelX + panelWidth, panelY + panelHeight});
+        MagicUiStyle.fillPanelBody(guiDrawing, panelX, panelY, panelWidth, panelHeight, new int[]{previewX, panelY, previewX + previewW, previewY});
+        MagicUiStyle.fillPanelBody(guiDrawing, panelX, panelY, panelWidth, panelHeight, new int[]{previewX, previewY + previewH, previewX + previewW, panelY + panelHeight});
         guiDrawing.beginDrawingRectangle();
-        guiDrawing.drawRectangle(panelX, panelY, previewX, panelY + panelHeight, PREVIEW_MASK_COLOR);
-        guiDrawing.drawRectangle(previewX + previewW, panelY, panelX + panelWidth, panelY + panelHeight, PREVIEW_MASK_COLOR);
-        guiDrawing.drawRectangle(previewX, panelY, previewX + previewW, previewY, PREVIEW_MASK_COLOR);
-        guiDrawing.drawRectangle(previewX, previewY + previewH, previewX + previewW, panelY + panelHeight, PREVIEW_MASK_COLOR);
-        guiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + 1, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(previewX, previewY + previewH - 1, previewX + previewW, previewY + previewH, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(previewX, previewY, previewX + 1, previewY + previewH, 0xFF2B2B2B);
-        guiDrawing.drawRectangle(previewX + previewW - 1, previewY, previewX + previewW, previewY + previewH, 0xFF2B2B2B);
+        guiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + 1, MagicUiStyle.COLOR_BORDER);
+        guiDrawing.drawRectangle(previewX, previewY + previewH - 1, previewX + previewW, previewY + previewH, MagicUiStyle.COLOR_BORDER);
+        guiDrawing.drawRectangle(previewX, previewY, previewX + 1, previewY + previewH, MagicUiStyle.COLOR_BORDER);
+        guiDrawing.drawRectangle(previewX + previewW - 1, previewY, previewX + previewW, previewY + previewH, MagicUiStyle.COLOR_BORDER);
         guiDrawing.finishDrawingRectangle();
 
         graphicsHolder.drawText(TextHelper.literal(JmeConfig.formatSpeedLabel(speedKmh)), previewX + 10, previewY + 14, MagicRailSpeedColor.colorForSpeed(speedKmh), true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal(MagicRailConstants.getStyleLabel(styleId)), previewX + 10, previewY + 26, 0xDDDDDD, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal(MagicRailConstants.getShapeLabel(shape)), previewX + 10, previewY + 38, 0xDDDDDD, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Tilt " + tiltStartDegrees + "/" + tiltMiddleDegrees + "/" + tiltEndDegrees), previewX + 10, previewY + 50, 0xB0B0B0, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal(MagicRailConstants.getStyleLabel(styleId)), previewX + 10, previewY + 26, MagicUiStyle.TEXT_SECONDARY, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal(MagicRailConstants.getShapeLabel(shape)), previewX + 10, previewY + 38, MagicUiStyle.TEXT_SECONDARY, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Tilt " + tiltStartDegrees + "/" + tiltMiddleDegrees + "/" + tiltEndDegrees), previewX + 10, previewY + 50, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
 
-        graphicsHolder.drawText(TextHelper.literal("Rail Connector"), rightX, panelY + 8, 0xFFFFFF, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Speed"), rightX, panelY + 16, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Rail Model"), rightX, panelY + 50, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Easing"), rightX, panelY + 84, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Tilt Start"), rightX, panelY + 118, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Tilt Middle"), rightX, panelY + 152, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
-        graphicsHolder.drawText(TextHelper.literal("Tilt End"), rightX, panelY + 186, 0xA0A0A0, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Rail Connector"), rightX, panelY + 6, MagicUiStyle.TEXT_ACCENT, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Speed"), rightX, panelY + 16, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Rail Model"), rightX, panelY + 50, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Easing"), rightX, panelY + 84, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Tilt Start"), rightX, panelY + 118, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Tilt Middle"), rightX, panelY + 152, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
+        graphicsHolder.drawText(TextHelper.literal("Tilt End"), rightX, panelY + 186, MagicUiStyle.TEXT_MUTED, true, GraphicsHolder.getDefaultLight());
 
         super.render(graphicsHolder, mouseX, mouseY, delta);
 
         // Redraw only the preview frame after widgets. Avoid masking the right panel widgets/sliders.
         final GuiDrawing postGuiDrawing = new GuiDrawing(graphicsHolder);
         postGuiDrawing.beginDrawingRectangle();
-        postGuiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + 1, 0xFF2B2B2B);
-        postGuiDrawing.drawRectangle(previewX, previewY + previewH - 1, previewX + previewW, previewY + previewH, 0xFF2B2B2B);
-        postGuiDrawing.drawRectangle(previewX, previewY, previewX + 1, previewY + previewH, 0xFF2B2B2B);
-        postGuiDrawing.drawRectangle(previewX + previewW - 1, previewY, previewX + previewW, previewY + previewH, 0xFF2B2B2B);
+        postGuiDrawing.drawRectangle(previewX, previewY, previewX + previewW, previewY + 1, MagicUiStyle.COLOR_BORDER);
+        postGuiDrawing.drawRectangle(previewX, previewY + previewH - 1, previewX + previewW, previewY + previewH, MagicUiStyle.COLOR_BORDER);
+        postGuiDrawing.drawRectangle(previewX, previewY, previewX + 1, previewY + previewH, MagicUiStyle.COLOR_BORDER);
+        postGuiDrawing.drawRectangle(previewX + previewW - 1, previewY, previewX + previewW, previewY + previewH, MagicUiStyle.COLOR_BORDER);
+        // The shared MAGIC frame: accent line along the top (the rounded border is part of the panel).
+        MagicUiStyle.drawTopAccent(postGuiDrawing, panelX, panelY, panelWidth, 2);
         postGuiDrawing.finishDrawingRectangle();
     }
 

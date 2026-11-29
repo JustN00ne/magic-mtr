@@ -8,13 +8,13 @@
 #
 # Where the data comes from
 # -------------------------
-# Rails get their properties from map.yaml (railway, usage, electrified, voltage, frequency, gauge, maxspeed,
-# operator, operatorShort, ref, trafficMode, ... and any other property you add there yourself).
-# Every rail also has these, map.yaml or not:
+# Rails get their properties from the rail data in config/MAGIC/system/ (or an older map.yaml): railway, usage,
+# electrified, voltage, frequency, gauge, maxspeed, operator, ... and any other property you add there yourself.
+# Every rail also has these, rail data or not:
 #   mtrSpeed   the rail's MTR speed limit in km/h
-#   maxspeed   map.yaml's maxspeed, or mtrSpeed when map.yaml doesn't set one
+#   maxspeed   mtrSpeed, or the rail data's maxspeed where MTR has none
 #   onRoute    true when at least one MTR route runs over the rail (false for sidings, depots and spare track)
-#   defined    true when the rail matches an entry in map.yaml
+#   defined    true when the rail has rail data (a section in config/MAGIC/system/ or a map.yaml entry)
 #
 # Styles
 # ------
@@ -27,6 +27,7 @@
 #                when:   property: value             equal (text ignores upper/lower case)
 #                        property: [a, b, c]         any of these
 #                        property: {min: 1, max: 9}  number in this range (leave out either end)
+#                        a list of these, eg [{usage: main}, {defined: false}], matches when any of them does
 #                color   "#rrggbb"
 #                width   line width, 1 = normal
 #                dash    [on, off] for a dashed line
@@ -59,10 +60,6 @@ styles:
         color: "#000000"
         width: 0.6
         label: Siding, depot or spare track
-      - when: {defined: false}
-        color: "#ff8100"
-        width: 1.2
-        label: Line (no map.yaml entry)
       - when: {usage: hsr}
         color: "#ff0c00"
         width: 1.5
@@ -90,7 +87,8 @@ styles:
       - when: {railway: narrow_gauge}
         color: "#c0da00"
         label: Narrow gauge
-      - when: {usage: main}
+      # Lines that trains run on but that have no rail data yet are drawn as main lines.
+      - when: [{usage: main}, {defined: false}]
         color: "#ff8100"
         width: 1.2
         label: Main line
@@ -144,7 +142,7 @@ styles:
     rules:
       - when: {defined: false}
         color: "#808080"
-        label: Unknown (no map.yaml entry)
+        label: Unknown
       - when: {electrified: ["none", "no", "false"]}
         color: "#000000"
         label: Not electrified
@@ -246,7 +244,7 @@ styles:
     rules:
       - when: {defined: false}
         color: "#808080"
-        label: Unknown (no map.yaml entry)
+        label: Unknown
         text: ""
       - when: {railway: monorail}
         color: "#c0c080"

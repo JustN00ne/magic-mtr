@@ -2,6 +2,7 @@ package org.justnoone.jme.block;
 
 import org.justnoone.jme.Jme;
 import org.justnoone.jme.item.ModItemGroups;
+import org.justnoone.jme.rail.CarStopMarkerRegistry;
 
 import org.mtr.mapping.holder.Block;
 import org.mtr.mapping.holder.Identifier;
@@ -36,6 +37,19 @@ public class ModBlocks {
     public static BlockRegistryObject CROSSING_GATE_LEFT_BLOCK;
     public static BlockRegistryObject CROSSING_GATE_RIGHT_BLOCK;
     public static BlockEntityTypeRegistryObject<BlockCrossingGate.BlockEntity> CROSSING_GATE_BLOCK_ENTITY;
+
+    public static final java.util.EnumMap<BlockMagicSignal.Type, BlockRegistryObject> MAGIC_SIGNAL_BLOCKS = new java.util.EnumMap<>(BlockMagicSignal.Type.class);
+    public static BlockEntityTypeRegistryObject<BlockMagicSignal.BlockEntity> MAGIC_SIGNAL_BLOCK_ENTITY;
+    public static BlockRegistryObject MAGIC_SIGNAL_POLE_DE_BLOCK;
+    public static BlockEntityTypeRegistryObject<BlockMagicSignalPole.BlockEntity> MAGIC_SIGNAL_POLE_BLOCK_ENTITY;
+
+    public static BlockRegistryObject CAR_STOP_MARKER_BLOCK;
+    public static BlockRegistryObject CAR_STOP_MARKER_NL_IC_BLOCK;
+    public static BlockRegistryObject CAR_STOP_MARKER_NL_SPRINTER_BLOCK;
+    public static BlockRegistryObject CAR_STOP_MARKER_FR_BLOCK;
+    public static BlockRegistryObject CAR_STOP_MARKER_DE_BLOCK;
+    public static BlockRegistryObject CAR_STOP_MARKER_DE_WHITE_BLOCK;
+    public static BlockEntityTypeRegistryObject<BlockCarStopMarker.BlockEntity> CAR_STOP_MARKER_BLOCK_ENTITY;
 
     public static void registerModBlocks(Registry registry) {
         registerPlatform(registry, "platform_german", false);
@@ -166,6 +180,79 @@ public class ModBlocks {
                 BlockCrossingGate.BlockEntity::new,
                 CROSSING_GATE_LEFT_BLOCK::get,
                 CROSSING_GATE_RIGHT_BLOCK::get
+        );
+
+        // Train light signals: they show the state of MTR's signal blocks ahead of them (see BlockMagicSignal).
+        for (final BlockMagicSignal.Type type : BlockMagicSignal.Type.values()) {
+            MAGIC_SIGNAL_BLOCKS.put(type, registry.registerBlockWithBlockItem(
+                    new Identifier(Jme.MOD_ID, type.id),
+                    () -> new Block(new BlockMagicSignal(type)),
+                    ModItemGroups.JME_TAB
+            ));
+        }
+        MAGIC_SIGNAL_BLOCK_ENTITY = registry.registerBlockEntityType(
+                new Identifier(Jme.MOD_ID, "magic_signal"),
+                BlockMagicSignal.BlockEntity::new,
+                MAGIC_SIGNAL_BLOCKS.get(BlockMagicSignal.Type.PT4)::get,
+                MAGIC_SIGNAL_BLOCKS.get(BlockMagicSignal.Type.PT4_HEAD)::get,
+                MAGIC_SIGNAL_BLOCKS.get(BlockMagicSignal.Type.DE_MAIN)::get,
+                MAGIC_SIGNAL_BLOCKS.get(BlockMagicSignal.Type.DE_BLOCK)::get,
+                MAGIC_SIGNAL_BLOCKS.get(BlockMagicSignal.Type.DE_DISTANT)::get
+        );
+        // The German signals' mast, stacked block by block under a German signal head (see BlockMagicSignalPole).
+        MAGIC_SIGNAL_POLE_DE_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "signal_de_pole"),
+                () -> new Block(new BlockMagicSignalPole()),
+                ModItemGroups.JME_TAB
+        );
+        MAGIC_SIGNAL_POLE_BLOCK_ENTITY = registry.registerBlockEntityType(
+                new Identifier(Jme.MOD_ID, "magic_signal_pole"),
+                BlockMagicSignalPole.BlockEntity::new,
+                MAGIC_SIGNAL_POLE_DE_BLOCK::get
+        );
+
+        // Car stop markers: where trains of a given length stop at a platform (see BlockCarStopMarker). The British board,
+        // the Dutch Intercity and Sprinter diamonds, the French stopping board (TT, car counts, TGV) and the German Ne 5 H.
+        CAR_STOP_MARKER_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker"),
+                () -> new Block(new BlockCarStopMarker(CarStopMarkerRegistry.Style.UK)),
+                ModItemGroups.JME_TAB
+        );
+        CAR_STOP_MARKER_NL_IC_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker_nl_ic"),
+                () -> new Block(new BlockCarStopMarker(CarStopMarkerRegistry.Style.NL_INTERCITY)),
+                ModItemGroups.JME_TAB
+        );
+        CAR_STOP_MARKER_NL_SPRINTER_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker_nl_sprinter"),
+                () -> new Block(new BlockCarStopMarker(CarStopMarkerRegistry.Style.NL_SPRINTER)),
+                ModItemGroups.JME_TAB
+        );
+        CAR_STOP_MARKER_FR_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker_fr"),
+                () -> new Block(new BlockCarStopMarker(CarStopMarkerRegistry.Style.FR)),
+                ModItemGroups.JME_TAB
+        );
+        CAR_STOP_MARKER_DE_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker_de"),
+                () -> new Block(new BlockCarStopMarkerGerman()),
+                ModItemGroups.JME_TAB
+        );
+        // The other Ne 5 board: a black H on white with a black border.
+        CAR_STOP_MARKER_DE_WHITE_BLOCK = registry.registerBlockWithBlockItem(
+                new Identifier(Jme.MOD_ID, "car_stop_marker_de_white"),
+                () -> new Block(new BlockCarStopMarkerGerman()),
+                ModItemGroups.JME_TAB
+        );
+        CAR_STOP_MARKER_BLOCK_ENTITY = registry.registerBlockEntityType(
+                new Identifier(Jme.MOD_ID, "car_stop_marker"),
+                BlockCarStopMarker.BlockEntity::new,
+                CAR_STOP_MARKER_BLOCK::get,
+                CAR_STOP_MARKER_NL_IC_BLOCK::get,
+                CAR_STOP_MARKER_NL_SPRINTER_BLOCK::get,
+                CAR_STOP_MARKER_FR_BLOCK::get,
+                CAR_STOP_MARKER_DE_BLOCK::get,
+                CAR_STOP_MARKER_DE_WHITE_BLOCK::get
         );
     }
 

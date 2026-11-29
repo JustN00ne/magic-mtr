@@ -26,17 +26,17 @@ import java.util.List;
 public class AlternativePlatformMenuScreen extends ScreenExtension implements IGui {
 
     private static final int MAX_PANEL_WIDTH = 460;
-    private static final int MAX_PANEL_HEIGHT = 320;
+    private static final int MAX_PANEL_HEIGHT = 326;
     private static final int STOP_COLUMN_WIDTH = 150;
     private static final int ROW_HEIGHT = SQUARE_SIZE;
     private static final int ACTION_WIDTH = 48;
-    private static final int COLUMNS_TOP = 44;
+    private static final int COLUMNS_TOP = 50;
     private static final int PLATFORM_LIST_TOP = COLUMNS_TOP + 48;
     private static final int FOOTER_HEIGHT = 32;
-    private static final int COLOR_TEXT = 0xFFFFFF;
-    private static final int COLOR_MUTED = 0xA0A0A0;
-    private static final int COLOR_PRIMARY = 0xFFD966;
-    private static final int COLOR_WARNING = 0xFF7F7F;
+    private static final int COLOR_TEXT = MagicUiStyle.TEXT;
+    private static final int COLOR_MUTED = MagicUiStyle.TEXT_MUTED;
+    private static final int COLOR_PRIMARY = MagicUiStyle.TEXT_ACCENT;
+    private static final int COLOR_WARNING = MagicUiStyle.TEXT_ERROR;
 
     private final Screen parent;
     private final Route route;
@@ -74,13 +74,13 @@ public class AlternativePlatformMenuScreen extends ScreenExtension implements IG
         visibleStopRows = Math.max(1, (panelHeight - COLUMNS_TOP - FOOTER_HEIGHT) / ROW_HEIGHT);
         for (int i = 0; i < visibleStopRows; i++) {
             final int slot = i;
-            final ButtonWidgetExtension button = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), pressed -> selectStop(stopScrollOffset + slot));
+            final ButtonWidgetExtension button = new MagicButton(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), pressed -> selectStop(stopScrollOffset + slot));
             IDrawing.setPositionAndWidth(button, panelX + 10, panelY + COLUMNS_TOP + i * ROW_HEIGHT, STOP_COLUMN_WIDTH);
             stopButtons.add(button);
             addChild(new ClickableWidget(button));
         }
 
-        wildcardButton = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), button -> toggleWildcard());
+        wildcardButton = new MagicButton(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), button -> toggleWildcard());
         IDrawing.setPositionAndWidth(wildcardButton, rightX, panelY + COLUMNS_TOP + 24, rightWidth);
         addChild(new ClickableWidget(wildcardButton));
 
@@ -88,13 +88,13 @@ public class AlternativePlatformMenuScreen extends ScreenExtension implements IG
         visibleRows = Math.max(1, (panelHeight - PLATFORM_LIST_TOP - FOOTER_HEIGHT) / ROW_HEIGHT);
         for (int i = 0; i < visibleRows; i++) {
             final int slot = i;
-            final ButtonWidgetExtension button = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), pressed -> onSlotPressed(slot));
+            final ButtonWidgetExtension button = new MagicButton(0, 0, 0, SQUARE_SIZE, TextHelper.literal(""), pressed -> onSlotPressed(slot));
             IDrawing.setPositionAndWidth(button, panelX + panelWidth - 10 - ACTION_WIDTH, panelY + PLATFORM_LIST_TOP + i * ROW_HEIGHT, ACTION_WIDTH);
             slotButtons.add(button);
             addChild(new ClickableWidget(button));
         }
 
-        final ButtonWidgetExtension doneButton = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, TextHelper.translatable("gui.done"), button -> onClose2());
+        final ButtonWidgetExtension doneButton = new MagicButton(0, 0, 0, SQUARE_SIZE, TextHelper.translatable("gui.done"), button -> onClose2());
         IDrawing.setPositionAndWidth(doneButton, panelX + panelWidth - 10 - 80, panelY + panelHeight - 26, 80);
         addChild(new ClickableWidget(doneButton));
 
@@ -108,12 +108,11 @@ public class AlternativePlatformMenuScreen extends ScreenExtension implements IG
     @Override
     public void render(GraphicsHolder graphicsHolder, int mouseX, int mouseY, float delta) {
         renderBackground(graphicsHolder);
-        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight);
+        MagicUiStyle.drawPanel(graphicsHolder, panelX, panelY, panelWidth, panelHeight, "Alternative platforms - " + IGui.formatStationName(route.getName()));
 
         final int light = GraphicsHolder.getDefaultLight();
         final int textWidth = panelWidth - 20;
-        graphicsHolder.drawText(fit("Alternative platforms - " + IGui.formatStationName(route.getName()), textWidth), panelX + 10, panelY + 8, COLOR_TEXT, true, light);
-        graphicsHolder.drawText(fit("Pick a stop, then add the platforms its trains may use when the main one is taken.", textWidth), panelX + 10, panelY + 22, COLOR_MUTED, false, light);
+        graphicsHolder.drawText(fit("Pick a stop, then add the platforms its trains may use when the main one is taken.", textWidth), panelX + 10, panelY + 28, COLOR_MUTED, false, light);
 
         final int rightX = getRightColumnX();
         final int rightWidth = panelX + panelWidth - 10 - rightX;

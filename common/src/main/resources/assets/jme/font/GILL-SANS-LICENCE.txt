@@ -1,0 +1,4 @@
+Gill Sans Bold (font/gill_sans_bold.otf), used for the car stop markers.
+Font software Copyright 1990, 1991, 1998 Adobe Systems Incorporated. Typeface designs Copyright The Monotype Corporation.
+"Gill Sans" is a registered trademark of The Monotype Corporation. Included under the MAGIC team's licence from Monotype;
+it is not covered by MAGIC's MIT licence.

@@ -1,6 +1,6 @@
 # MAGIC Dashboard API Reference
 
-MAGIC exposes an HTTP API on **port `8088`**. Port and bind address are set in `config/MAGIC/configs/dashboard_server.json` (`"port"`, `"bindAddress"`), or overridden with `-Dmagic.dashboard.port` / `-Dmagic.dashboard.bind`. With the default `"bindAddress": "auto"`, a dedicated server listens on all interfaces (players open `http://<server-ip>:8088/livemap`), while singleplayer / LAN hosts bind to `localhost` only. The API supports CORS for local development.
+MAGIC exposes an HTTP API on **port `8088`**. Port and bind address are set in `config/MAGIC/configs/dashboard_server.json` (`"port"`, `"bindAddress"`), or overridden with `-Dmagic.dashboard.port` / `-Dmagic.dashboard.bind`. With the default `"bindAddress": "auto"`, a dedicated server listens on all interfaces (players open `http://<server-ip>:8088/livemap`), while singleplayer / LAN hosts bind to `localhost` only. The API supports CORS for local development. The terrain under the map (`/api/tiles/{z}/{x}/{y}.png`) comes from BlueMap's rendered tiles when BlueMap runs on the server, filled in by MAGIC's own chunk sampling (`"worldMap"`: `"auto"` / `"bluemap"` / `"magic"`, `"blueMapPath"` in the same file).
 
 All responses are `application/json; charset=utf-8`. Every response includes a `cachedResponseTime` (epoch millis) field.
 
@@ -34,10 +34,14 @@ None. The server is localhost-only.
 * [GET /api/trackgraph](#get-apitrackgraph)
 * [GET /api/trains](#get-apitrains)
 * [GET /api/rails](#get-apirails)
+* [GET /api/rail-tiles/...](#get-apirail-tiles)
+* [GET /api/station-arrivals](#get-apistation-arrivals)
+* [GET /api/players](#get-apiplayers)
+* [Map editor: POST /api/editor/...](#map-editor-post-apieditor)
 * [POST /api/routes](#post-apiroutes)
 * [POST /api/depots](#post-apidepots)
 * [POST /api/platforms](#post-apiplatforms)
-* [GET /api/tiles/\{z\}/\{x\}/\{y\}.png](#get-apitileszxy-png)
+* [GET /api/tiles/\{z\}/\{x\}/\{y\}.png](#get-apitileszxypng)
 * [GET /api/livemap/lines](#get-apilivemaplines)
 * [GET /api/rail-routes](#get-apirail-routes)
 * [GET /api/map-style](#get-apimap-style)
@@ -327,6 +331,131 @@ Legacy endpoint. Returns rails, vehicles, and waypoints for the system map overl
 
 ---
 
+## GET `/api/rail-tiles/...`
+
+The rails of MTR Core's live snapshot (the same as `/api/rails?mode=core-rails`), cut into tiles, so a map loads only the
+rails it shows, in the detail its zoom needs. The web map (`/`) uses it instead of downloading every rail every 15
+seconds. All JSON answers of the API are gzip-compressed when the client accepts it.
+
+### `GET /api/rail-tiles/meta`
+
+```json
+{
+  "version": "683ae4d748eb6ded",
+  "cachedResponseTime": 1726200000000,
+  "railCount": 5231,
+  "fullDetailZoom": 17,
+  "bounds": [-4200, -900, 6100, 3300],
+  "stations": [ { "id": 123, "hex": "7b", "name": "Alpha", "color": 255, "position1": {...}, "position2": {...} } ],
+  "routes": [ { "id": 171, "hex": "ab", "name": "Red line", "color": 16711680, "type": "train_metro", "jmeType": "train_metro" } ]
+}
+```
+
+`version` is a hash of all rails: it changes only when a rail is added, removed, reshaped or gets another speed limit
+or route. `bounds` is `[x0, z0, x1, z1]` of all rails, in blocks. `hex` is the id in hexadecimal (JSON numbers lose
+precision above 2^53 in browsers).
+
+### `GET /api/rail-tiles/{z}/{x}/{y}.json?v={version}`
+
+Tile `(x, y)` at zoom `z` covers blocks `[x * 2^(26-z) - 2^25, (x + 1) * 2^(26-z) - 2^25)` in X, and the same with `y` in
+Z (the square of `/api/tiles`). Every rail crossing the tile is sent whole:
+
+```json
+{ "v": "683ae4d748eb6ded", "z": 12, "c": 32,
+  "rails": [ { "id": "...", "s1": 160, "s2": 160, "l": 52, "rt": ["000000000000ABCD"], "p": [0, 0, 32, 0, 64, 32] } ] }
+```
+
+`s1`/`s2` are the speed limits (km/h) from end 1 to 2 and back, `l` the length in blocks, `rt` the routes stopping at
+the rail's ends (platform rails only), `p` the points `x0, z0, x1, z1, ...`.
+
+Detail by zoom: from `fullDetailZoom` (17) on, every curve point is kept (one decimal). Below it, points are snapped to
+a grid of `c = 2^(26-z) / 512` blocks (about two screen pixels when the tile is drawn 1024 px wide) and simplified, so
+rails get coarser and blockier further out; rails that fit in one cell are left out, and at `c >= 2` rails with the
+same shape and properties (double track) are sent once. With `v` equal to the current version the answer is cached by
+the browser for a day.
+
+### `GET /api/rail-tiles/bounds?ids=a,b,c`
+
+`{ "bounds": [x0, z0, x1, z1] }` of the given rails (for search), or `{}` if none of them exists.
+
+---
+
+## GET `/api/station-arrivals`
+
+The trains arriving at every platform of a station in the next 24 hours, from MTR Core's timetable (the list PIDS
+show). MTR builds it from each depot's departures, so trains that have not left their depot yet are included.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `station` | string | Yes | The station's ID in hexadecimal |
+| `dimension` | string | No | Dimension |
+
+```json
+{
+  "now": 1726200000000,
+  "arrivals": [
+    { "arrival": 1726200180000, "departure": 1726200240000, "deviation": 180000, "realtime": true, "terminating": false,
+      "destination": "Beta", "routeId": "ab", "routeName": "Red line", "routeNumber": "R", "routeColor": 16711680,
+      "platformName": "1", "cars": 4 }
+  ]
+}
+```
+
+Times are epoch milliseconds of the server (`now` is its clock). `realtime` is true for a train already running, whose
+`deviation` (ms, positive = late) is included in `arrival`; false for a train still to leave its depot. Answers are
+cached for 5 seconds per station.
+
+---
+
+## GET `/api/players`
+
+The players online in the dimension, about once a second. Spectators and invisible players are left out. With
+`"showPlayers": false` in `dashboard_server.json` the list is always empty and `enabled` is false.
+
+```json
+{
+  "enabled": true,
+  "updatedAt": 1726200000000,
+  "players": [
+    { "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "name": "Steve", "x": 512.3, "y": 70.0, "z": -88.1, "vehicle": "0000000000ABCDEF" }
+  ]
+}
+```
+
+`GET /api/players/{uuid}/head.png` is the player's head (36 x 36 PNG), for players online only. The server gets the
+skin from Mojang once per player and caches it for a day in `config/MAGIC/map/heads/`; offline-mode players get a
+pattern made from their UUID.
+
+`vehicle` is the ID of the MTR vehicle the player rides (as in `/api/rails?mode=core-vehicles`), absent on foot. Each
+vehicle of `core-vehicles` also lists its players as `riders` (UUIDs).
+
+---
+
+## Map editor: POST `/api/editor/...`
+
+Edits `config/MAGIC/system/*.json` from the web map. All other writes of the dashboard stay disabled. Run
+`/magic auth` in game (the only way to sign in): it gives a 6-digit code (valid 5 minutes, once; click it in chat to
+copy it) to enter in the editor on any device, and players with at least `opLevel` (default 2) or listed under
+`editors` in `config/MAGIC/configs/dashboard_auth.json` also get a one-time link (`publicUrl` in `dashboard_server.json`
++ `/?editor=TOKEN`, valid 10 minutes; in singleplayer `http://localhost:<port>`). Every edit checks the
+permission again, must come from a page of this server (`Origin`) with the `SameSite=Strict` session cookie, and copies
+the previous file to `config/MAGIC/system/.backup/` (30 kept per category). A file with a JSON error is never
+overwritten.
+
+| Action | Body | |
+|--------|------|-|
+| `login` | `{ "token": "..." }` | Signs in with a `/magic auth` code or link token; sets the session cookie |
+| `section` | `{ "category": "electrification", "index": -1, "section": { "name", "match": { "trackIds", "routeIds", "area" }, "values" } }` | `index` -1 adds the section at the top (the first matching section wins), otherwise replaces that section |
+| `section/delete` | `{ "category", "index" }` | Removes a section |
+| `default` | `{ "category", "values" }` | Replaces the category's default values |
+
+Values must be text, numbers or true/false (at most 50, keys `[A-Za-z][A-Za-z0-9_]*`); empty text removes a value.
+Each saved section gets `_editedBy` and `_editedAt`. The answer is the new `/api/system-data`. `GET /api/auth/me`
+includes `canEdit`. `GET /api/rail-tiles/area?x1=&z1=&x2=&z2=` lists the IDs of all rails through a rectangle (the
+editor's area selection).
+
+---
+
 ## POST `/api/routes`
 
 Create a route or modify its schedule.
@@ -513,7 +642,7 @@ The visible routes with their stops in order and their track, plus the stations.
     }
   ],
   "stations": [
-    { "id": "...", "name": "Pasing", "color": 0, "x": -900, "z": -200 }
+    { "id": "...", "name": "Pasing", "code": "PAS", "color": 0, "x": -900, "z": -200 }
   ]
 }
 ```
@@ -526,6 +655,7 @@ The visible routes with their stops in order and their track, plus the stations.
 | `color` | int | Route colour, `0xRRGGBB` |
 | `path` | array | The track the route's trains run on, from the path MTR generated for its depot: a list of polylines of `[x, z]` points about every 4 blocks. Empty until the depot has generated its path |
 | `stops` | array | The route's platforms in order, with station name and platform centre |
+| `stations[].code` | string | The station's code (up to 4 letters or digits, set in game), only for stations that have one |
 
 ---
 

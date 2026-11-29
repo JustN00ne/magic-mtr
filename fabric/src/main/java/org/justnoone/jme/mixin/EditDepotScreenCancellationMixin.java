@@ -2,12 +2,15 @@ package org.justnoone.jme.mixin;
 
 import org.justnoone.jme.client.screen.CronTimetableScreen;
 import org.justnoone.jme.client.screen.DepotCancellationSettingsScreen;
+import org.justnoone.jme.client.screen.DepotServiceHoursScreen;
 import org.justnoone.jme.rail.CronTimetableRegistry;
+import org.justnoone.jme.rail.DepotRecallRegistry;
 import org.mtr.core.data.Depot;
 import org.mtr.core.data.NameColorDataBase;
 import org.mtr.mapping.holder.ClickableWidget;
 import org.mtr.mapping.holder.Screen;
 import org.mtr.mapping.mapper.ButtonWidgetExtension;
+import org.mtr.mapping.mapper.CheckboxWidgetExtension;
 import org.mtr.mapping.mapper.GraphicsHolder;
 import org.mtr.mapping.mapper.ScreenExtension;
 import org.mtr.mapping.mapper.TextHelper;
@@ -39,8 +42,19 @@ public abstract class EditDepotScreenCancellationMixin implements IGui {
     @Final
     private ButtonWidgetExtension buttonInstantDeploy;
 
+    @Shadow
+    @Final
+    private boolean showCruisingAltitude;
+
+    @Shadow
+    @Final
+    private CheckboxWidgetExtension checkboxRepeatIndefinitely;
+
     @Unique
     private ButtonWidgetExtension jme$cancellationButton;
+
+    @Unique
+    private ButtonWidgetExtension jme$serviceHoursButton;
 
     @Unique
     private ButtonWidgetExtension jme$cronButton;
@@ -76,15 +90,40 @@ public abstract class EditDepotScreenCancellationMixin implements IGui {
         }
         jme$cronButton.setMessage2(org.mtr.mapping.holder.Text.cast(TextHelper.literal(jme$isCronActive() ? (narrow ? "Cron*" : "Cron: On") : "Cron")));
 
+        // Service hours of a looping depot, at the end of MTR's "Repeat Indefinitely" row (same position as MTR's init2).
+        if (jme$serviceHoursButton == null) {
+            jme$serviceHoursButton = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, TextHelper.literal("Service hours"), button -> jme$openServiceHours());
+        }
+        final int hoursWidth = Math.min(rowWidth / 3, GraphicsHolder.getTextWidth("Service hours") + 12);
+        final int repeatRowY = 104 + (showCruisingAltitude ? SQUARE_SIZE + 4 : 0);
+        IDrawing.setPositionAndWidth(checkboxRepeatIndefinitely, rightPanelsX, repeatRowY, rowWidth - hoursWidth - 2);
+        IDrawing.setPositionAndWidth(jme$serviceHoursButton, rightPanelsX + rowWidth - hoursWidth, repeatRowY, hoursWidth);
+        jme$serviceHoursButton.setMessage2(org.mtr.mapping.holder.Text.cast(TextHelper.literal(jme$hasServiceHours() ? "Hours: Set" : "Service hours")));
+
         // init2 runs on first open and after every resize (Screen#clearAndInit clears all children), so add them every time.
         jme$addChild(new ClickableWidget(jme$cancellationButton));
         jme$addChild(new ClickableWidget(jme$cronButton));
+        jme$addChild(new ClickableWidget(jme$serviceHoursButton));
     }
 
     @Unique
     private boolean jme$isCronActive() {
         final NameColorDataBase data = ((EditNameColorScreenBaseAccessor) this).jme$getData();
         return data instanceof Depot && CronTimetableRegistry.getActive(((Depot) data).getId()) != null;
+    }
+
+    @Unique
+    private boolean jme$hasServiceHours() {
+        final NameColorDataBase data = ((EditNameColorScreenBaseAccessor) this).jme$getData();
+        return data instanceof Depot && DepotRecallRegistry.get(((Depot) data).getId()) != null;
+    }
+
+    @Unique
+    private void jme$openServiceHours() {
+        final NameColorDataBase data = ((EditNameColorScreenBaseAccessor) this).jme$getData();
+        if (data instanceof Depot) {
+            org.mtr.mapping.holder.MinecraftClient.getInstance().openScreen(new Screen(new DepotServiceHoursScreen((ScreenExtension) (Object) this, (Depot) data)));
+        }
     }
 
     @Unique

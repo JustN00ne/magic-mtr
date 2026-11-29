@@ -6,6 +6,7 @@ import org.justnoone.jme.network.MagicNetworkingCompat;
 import org.justnoone.jme.rail.MagicRailConstants;
 
 import org.justnoone.jme.rail.PlatformStopPositionRegistry;
+import org.justnoone.jme.client.screen.PlatformStopPositionScreen;
 import org.mtr.core.data.Platform;
 import org.mtr.core.data.SavedRailBase;
 import org.mtr.mapping.holder.ClickableWidget;
@@ -52,30 +53,24 @@ public abstract class PlatformScreenStopPositionMixin implements IGui {
 
     }
 
+    /**
+     * Opens the stop position screen: the platform drawn with a train on it and a stop line to drag.
+     */
     @Unique
     private void jme$cycleStopPosition() {
         final Platform platform = jme$getPlatform();
-        if (platform == null) {
-            return;
+        if (platform != null) {
+            org.mtr.mapping.holder.MinecraftClient.getInstance().openScreen(new org.mtr.mapping.holder.Screen(new PlatformStopPositionScreen((org.mtr.mapping.mapper.ScreenExtension) (Object) this, platform)));
         }
-
-        final PlatformStopPositionRegistry.StopPosition stopPosition = PlatformStopPositionRegistry.cycle(platform.getId());
-        if (jme$stopPositionButton != null) {
-            jme$stopPositionButton.setMessage2(Text.cast(jme$getStopPositionText(platform)));
-        }
-
-        final PacketByteBuf packet = PacketByteBufs.create();
-        packet.writeLong(platform.getId());
-        packet.writeString(stopPosition.getSerializedId());
-        MagicNetworkingCompat.sendToServer(MagicRailConstants.SET_PLATFORM_STOP_POSITION_PACKET_ID, packet);
     }
-
-
 
     @Unique
     private org.mtr.mapping.holder.MutableText jme$getStopPositionText(Platform platform) {
         final PlatformStopPositionRegistry.StopPosition stopPosition = PlatformStopPositionRegistry.get(platform.getId());
-        return TextHelper.literal("Stop Position: " + stopPosition.getDisplayName());
+        final String name = stopPosition == PlatformStopPositionRegistry.StopPosition.CUSTOM
+                ? String.format(java.util.Locale.ROOT, "%.0f%%", PlatformStopPositionRegistry.getCustomFraction(platform.getId()) * 100)
+                : stopPosition.getDisplayName();
+        return TextHelper.literal("Stop Position: " + name + "...");
     }
 
     @ModifyConstant(method = "render", constant = @Constant(intValue = 90), remap = false)

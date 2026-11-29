@@ -62,6 +62,27 @@ public final class JmeConfig {
         data.cameraTiltStrength = clampTiltStrength(strength);
     }
 
+    /**
+     * Upper bound, in blocks, of how far MAGIC's block entities (crossings, gates, signals, OBJ eyecandies, car stop
+     * markers) are drawn from the camera (client-side). The actual distance follows the client's render distance
+     * (chunks x 16), never less than {@link #BLOCK_ENTITY_RENDER_DISTANCE_MIN} and never more than this.
+     */
+    public static int blockEntityRenderDistanceMax() {
+        return data.blockEntityRenderDistanceMax;
+    }
+
+    public static void setBlockEntityRenderDistanceMax(int blocks) {
+        data.blockEntityRenderDistanceMax = clampBlockEntityRenderDistanceMax(blocks);
+    }
+
+    // 64 is vanilla's distance. The 1.6.0 betas drew up to 512 blocks by default, which cost players on big networks
+    // most of their frame rate (every crossing, gate and signal around them, every frame).
+    public static final int BLOCK_ENTITY_RENDER_DISTANCE_MIN = 64;
+    public static final int BLOCK_ENTITY_RENDER_DISTANCE_DEFAULT_MAX = 128;
+    // The betas' default, written to magic.json without the player choosing it: read as the new default.
+    private static final int BLOCK_ENTITY_RENDER_DISTANCE_BETA_DEFAULT_MAX = 512;
+    private static final int BLOCK_ENTITY_RENDER_DISTANCE_HARD_MAX = 4096;
+
     public static DashboardRouteListMode dashboardRouteListMode() {
         return data.dashboardRouteListMode;
     }
@@ -475,6 +496,7 @@ public final class JmeConfig {
         root.addProperty("in_world_speed_text_enabled", data.inWorldSpeedTextEnabled);
         root.addProperty("camera_tilt_enabled", data.cameraTiltEnabled);
         root.addProperty("camera_tilt_strength", data.cameraTiltStrength);
+        root.addProperty("block_entity_render_distance_max", data.blockEntityRenderDistanceMax);
         root.addProperty("dashboard_route_list_mode", data.dashboardRouteListMode.name());
         root.addProperty("dashboard_map_auto_save_enabled", data.dashboardMapAutoSaveEnabled);
         root.addProperty("dashboard_rail_overlay_mode", data.dashboardRailOverlayMode.name());
@@ -568,6 +590,10 @@ public final class JmeConfig {
             }
             if (root.has("camera_tilt_strength")) {
                 loaded.cameraTiltStrength = clampTiltStrength(root.get("camera_tilt_strength").getAsDouble());
+            }
+            if (root.has("block_entity_render_distance_max")) {
+                final int saved = root.get("block_entity_render_distance_max").getAsInt();
+                loaded.blockEntityRenderDistanceMax = saved == BLOCK_ENTITY_RENDER_DISTANCE_BETA_DEFAULT_MAX ? BLOCK_ENTITY_RENDER_DISTANCE_DEFAULT_MAX : clampBlockEntityRenderDistanceMax(saved);
             }
             if (root.has("dashboard_route_list_mode")) {
                 loaded.dashboardRouteListMode = DashboardRouteListMode.fromString(root.get("dashboard_route_list_mode").getAsString());
@@ -830,6 +856,13 @@ public final class JmeConfig {
         return Math.max(0D, Math.min(2D, strength));
     }
 
+    private static int clampBlockEntityRenderDistanceMax(int blocks) {
+        if (blocks <= 0) {
+            return BLOCK_ENTITY_RENDER_DISTANCE_DEFAULT_MAX;
+        }
+        return Math.max(BLOCK_ENTITY_RENDER_DISTANCE_MIN, Math.min(BLOCK_ENTITY_RENDER_DISTANCE_HARD_MAX, blocks));
+    }
+
     private static int clampCullMaxPerCell(int maxPerCell) {
         if (maxPerCell <= 0) {
             return 8;
@@ -1023,6 +1056,7 @@ public final class JmeConfig {
         private boolean inWorldSpeedTextEnabled = false;
         private boolean cameraTiltEnabled = true;
         private double cameraTiltStrength = 1D;
+        private int blockEntityRenderDistanceMax = BLOCK_ENTITY_RENDER_DISTANCE_DEFAULT_MAX;
         private DashboardRouteListMode dashboardRouteListMode = DashboardRouteListMode.FOLDERS;
         private boolean dashboardMapAutoSaveEnabled = true;
         // Drawing every rail segment on the dashboard map can be very expensive on large networks.

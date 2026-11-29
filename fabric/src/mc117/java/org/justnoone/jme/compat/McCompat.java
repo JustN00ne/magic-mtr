@@ -53,4 +53,19 @@ public final class McCompat {
     public static int getBottomY(ServerWorld world) {
         return world.getBottomY();
     }
+
+    /** Chat text that opens {@code url} when clicked (underlined, aqua). */
+    public static net.minecraft.text.Text link(String label, String url) {
+        return new net.minecraft.text.LiteralText(label).styled(style -> style
+                .withClickEvent(new net.minecraft.text.ClickEvent(net.minecraft.text.ClickEvent.Action.OPEN_URL, url))
+                .withFormatting(net.minecraft.util.Formatting.AQUA, net.minecraft.util.Formatting.UNDERLINE));
+    }
+
+    /** Chat text that copies {@code value} to the clipboard when clicked (underlined, yellow), with a hover hint. */
+    public static net.minecraft.text.Text copyable(String label, String value, String hover) {
+        return new net.minecraft.text.LiteralText(label).styled(style -> style
+                .withClickEvent(new net.minecraft.text.ClickEvent(net.minecraft.text.ClickEvent.Action.COPY_TO_CLIPBOARD, value))
+                .withHoverEvent(new net.minecraft.text.HoverEvent(net.minecraft.text.HoverEvent.Action.SHOW_TEXT, new net.minecraft.text.LiteralText(hover)))
+                .withFormatting(net.minecraft.util.Formatting.YELLOW, net.minecraft.util.Formatting.UNDERLINE));
+    }
 }

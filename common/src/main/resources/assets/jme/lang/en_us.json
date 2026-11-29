@@ -62,6 +62,18 @@
   "block.jme.railroad_crossing_controller": "Railroad Crossing Controller",
   "block.jme.crossing_gate_left": "Crossing Gate (Left)",
   "block.jme.crossing_gate_right": "Crossing Gate (Right)",
+  "block.jme.signal_pt4": "Portuguese 4-Aspect Signal",
+  "block.jme.signal_pt4_head": "Portuguese 4-Aspect Signal (Head Only)",
+  "block.jme.signal_de_main": "German Ks Main Signal (Head Only)",
+  "block.jme.signal_de_block": "German Ks Block Signal (Head Only)",
+  "block.jme.signal_de_distant": "German Ks Distant Signal (Head Only)",
+  "block.jme.signal_de_pole": "German Ks Signal Pole",
+  "block.jme.car_stop_marker": "Car Stop Marker",
+  "block.jme.car_stop_marker_nl_ic": "Car Stop Marker (NL Intercity)",
+  "block.jme.car_stop_marker_nl_sprinter": "Car Stop Marker (NL Sprinter)",
+  "block.jme.car_stop_marker_fr": "Stopping Board (France)",
+  "block.jme.car_stop_marker_de": "Stop Board Ne 5 (Germany)",
+  "block.jme.car_stop_marker_de_white": "Stop Board Ne 5, White (Germany)",
 
   "gui.jme.folder.rename": "Rename Folder",
   "gui.jme.no_limit": "No limit"

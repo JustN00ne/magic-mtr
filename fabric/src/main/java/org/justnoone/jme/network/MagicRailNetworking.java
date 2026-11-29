@@ -10,12 +10,17 @@ import org.justnoone.jme.rail.AlternativePlatformRegistry;
 import org.justnoone.jme.rail.BrushRailProfile;
 import org.justnoone.jme.rail.CronTimetableRegistry;
 import org.justnoone.jme.rail.DepotCancellationRegistry;
+import org.justnoone.jme.rail.DepotRecallRegistry;
 import org.justnoone.jme.rail.MagicRailConstants;
 import org.justnoone.jme.rail.MagicRailRotationRegistry;
 import org.justnoone.jme.rail.MagicRailTiltRegistry;
 
 import org.justnoone.jme.rail.PlatformStopPositionRegistry;
 import org.justnoone.jme.rail.RouteTimetableRegistry;
+import org.justnoone.jme.rail.CarStopMarkerLinker;
+import org.justnoone.jme.rail.CarStopMarkerRegistry;
+import org.justnoone.jme.rail.RouteWaypointRegistry;
+import org.justnoone.jme.rail.StationCodeRegistry;
 import org.justnoone.jme.rail.VirtualPlatformRegistry;
 import org.justnoone.jme.mixin.SidingVehiclesAccessor;
 import org.justnoone.jme.mixin.VehicleExtraDataDoorInvoker;
@@ -166,6 +171,30 @@ public final class MagicRailNetworking {
             });
         });
 
+        MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_DEPOT_RECALL_PACKET_ID, (server, player, buf) -> {
+            final long depotId = buf.readLong();
+            final boolean remove = buf.readBoolean();
+            final DepotRecallRegistry.Settings settings = MagicRouteStateSync.readServiceHours(buf);
+            MagicNetworkingCompat.executeOnServer(server, () -> {
+                final String error;
+                if (remove) {
+                    DepotRecallRegistry.remove(depotId);
+                    error = null;
+                } else {
+                    error = DepotRecallRegistry.set(depotId, settings);
+                }
+
+                if (error == null) {
+                    sendFeedback(player, remove
+                            ? "§aService hours removed; trains loop all day."
+                            : "§aService hours saved: " + settings.format() + ". Outside them trains finish their lap and return to the depot.");
+                } else {
+                    sendFeedback(player, "§cService hours not saved: " + error);
+                }
+                MagicRouteStateSync.broadcast(server);
+            });
+        });
+
         MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_ROUTE_TIMETABLE_PACKET_ID, (server, player, buf) -> {
             final long routeId = buf.readLong();
             final boolean remove = buf.readBoolean();
@@ -225,12 +254,111 @@ public final class MagicRailNetworking {
 
         MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_PLATFORM_STOP_POSITION_PACKET_ID, (server, player, buf) -> {
             final long platformId = buf.readLong();
-            final PlatformStopPositionRegistry.StopPosition stopPosition = PlatformStopPositionRegistry.StopPosition.fromString(buf.readString());
-            MagicNetworkingCompat.executeOnServer(server, () -> PlatformStopPositionRegistry.set(platformId, stopPosition));
+            final String value = buf.readString();
+            MagicNetworkingCompat.executeOnServer(server, () -> {
+                // "end" / "middle" / "start", or a number from 0 to 1: the stop line of the platform screen.
+                double fraction = Double.NaN;
+                try {
+                    fraction = Double.parseDouble(value.trim());
+                } catch (NumberFormatException ignored) {
+                }
+                if (Double.isFinite(fraction)) {
+                    PlatformStopPositionRegistry.setCustom(platformId, fraction);
+                } else {
+                    PlatformStopPositionRegistry.set(platformId, PlatformStopPositionRegistry.StopPosition.fromString(value));
+                }
+                MagicRouteStateSync.broadcast(server);
+            });
         });
 
+        MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_STATION_CODE_PACKET_ID, (server, player, buf) -> {
+            final long stationId = buf.readLong();
+            final String code = buf.readString(64);
+            MagicNetworkingCompat.executeOnServer(server, () -> {
+                final String error = StationCodeRegistry.set(stationId, code);
+                if (error != null) {
+                    sendFeedback(player, "§cStation code not saved: " + error);
+                }
+                MagicRouteStateSync.broadcast(server);
+            });
+        });
 
+        MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_ROUTE_WAYPOINTS_PACKET_ID, (server, player, buf) -> {
+            final long routeId = buf.readLong();
+            final List<RouteWaypointRegistry.Waypoint> waypoints = MagicRouteStateSync.readWaypoints(buf);
+            MagicNetworkingCompat.executeOnServer(server, () -> {
+                final List<RouteWaypointRegistry.Waypoint> previous = RouteWaypointRegistry.get(routeId);
+                final String error = RouteWaypointRegistry.set(routeId, waypoints);
+                if (error != null) {
+                    sendFeedback(player, "§cRoute waypoints not saved: " + error);
+                } else if (!previous.isEmpty() || !waypoints.isEmpty()) {
+                    // The trains' paths go through the waypoints from the next time their depots are generated.
+                    MagicSimulatorAccess.regenerateDepotsWithRoute(routeId);
+                }
+                MagicRouteStateSync.broadcast(server);
+            });
+        });
 
+        // A car stop marker's rule ("4", "4-8", "S", or empty to clear it): link it to the closest platform and save it.
+        // Dutch markers also send the route types they apply to and their reference car length (0: count cars).
+        MagicNetworkingCompat.registerServerReceiver(MagicRailConstants.SET_CAR_STOP_MARKER_PACKET_ID, (server, player, buf) -> {
+            final BlockPos pos = buf.readBlockPos();
+            final String text = buf.readString(32);
+            final java.util.Set<String> routeTypes = new java.util.TreeSet<>();
+            double readCarLength = 0;
+            if (buf.readableBytes() > 0) {
+                final int routeTypeCount = Math.min(64, buf.readVarInt());
+                for (int i = 0; i < routeTypeCount; i++) {
+                    routeTypes.add(buf.readString(64));
+                }
+                readCarLength = buf.readDouble();
+            }
+            final double carLength = Double.isFinite(readCarLength) ? Math.max(0, Math.min(1000, readCarLength)) : 0;
+            MagicNetworkingCompat.executeOnServer(server, () -> {
+                final net.minecraft.world.World vanillaWorld = player.getEntityWorld();
+                if (player.isSpectator() || player.getBlockPos().getSquaredDistance(pos) > 16 * 16 || !vanillaWorld.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)
+                        || !(vanillaWorld.getBlockState(pos).getBlock() instanceof org.justnoone.jme.block.BlockCarStopMarker)) {
+                    return;
+                }
+                final CarStopMarkerRegistry.Style style = ((org.justnoone.jme.block.BlockCarStopMarker) vanillaWorld.getBlockState(pos).getBlock()).style;
+                final org.mtr.mapping.holder.World world = new org.mtr.mapping.holder.World(vanillaWorld);
+                final String dimension = org.mtr.mod.Init.getWorldId(world);
+                if (text.trim().isEmpty()) {
+                    CarStopMarkerRegistry.remove(dimension, pos.getX(), pos.getY(), pos.getZ());
+                    org.justnoone.jme.block.BlockCarStopMarkerGerman.setPlate(vanillaWorld, pos, false);
+                    sendFeedback(player, "§eCar stop marker cleared; it no longer applies to any train.");
+                    MagicRouteStateSync.broadcast(server);
+                    return;
+                }
+                final String[] error = new String[1];
+                final CarStopMarkerRegistry.Rule rule = CarStopMarkerRegistry.Rule.parse(text, error);
+                if (rule == null) {
+                    sendFeedback(player, "§cCar stop marker not saved: " + error[0]);
+                    return;
+                }
+                final String styleError = style.checkRule(rule);
+                if (styleError != null) {
+                    sendFeedback(player, "§cCar stop marker not saved: " + styleError);
+                    return;
+                }
+                final org.mtr.core.data.Data data = org.justnoone.jme.rail.WaypointNodeCreator.resolveSimulator(world);
+                final CarStopMarkerRegistry.Marker linked = CarStopMarkerLinker.link(data, dimension, pos.getX(), pos.getY(), pos.getZ(), rule, style, error);
+                final CarStopMarkerRegistry.Marker marker = linked == null || !style.isDutch() ? linked : linked.withOptions(routeTypes, carLength);
+                if (marker != null && style.isDutch() && marker.routeTypes.isEmpty()) {
+                    sendFeedback(player, "§cCar stop marker not saved: choose at least one route type");
+                    return;
+                }
+                final String saveError = marker == null ? error[0] : CarStopMarkerRegistry.set(marker);
+                if (saveError != null) {
+                    sendFeedback(player, "§cCar stop marker not saved: " + saveError);
+                } else {
+                    // German boards: the plate under the H shows when the board is not for every train.
+                    org.justnoone.jme.block.BlockCarStopMarkerGerman.setPlate(vanillaWorld, pos, !marker.rule.isS());
+                    sendFeedback(player, "§aSaved " + marker.describe() + ", linked to " + CarStopMarkerLinker.describe(data, marker.platformId) + ".");
+                }
+                MagicRouteStateSync.broadcast(server);
+            });
+        });
     }
 
     private static void sendFeedback(ServerPlayerEntity player, String message) {
