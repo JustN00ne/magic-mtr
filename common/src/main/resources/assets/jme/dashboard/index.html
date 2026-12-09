@@ -1927,7 +1927,7 @@ var editor = { auth: null, on: false, ids: {}, area: null, cat: null, index: -1,
 var ED_SCHEMAS = {
   electrification: [{ k: 'electrified', options: ['contact_line', 'rail', '4th_rail', 'ground-level_power_supply', 'no'] }, { k: 'voltage', num: true }, { k: 'frequency', num: true }],
   gauge: [{ k: 'gauge', num: true }],
-  usage: [{ k: 'railway', options: ['rail', 'light_rail', 'subway', 'tram', 'narrow_gauge', 'monorail', 'funicular', 'miniature'] }, { k: 'usage', options: ['main', 'branch', 'industrial', 'military', 'tourism', 'test'] }],
+  usage: [{ k: 'railway', options: ['rail', 'light_rail', 'subway', 'tram', 'narrow_gauge', 'monorail', 'funicular', 'miniature'] }, { k: 'usage', options: ['main', 'hsr', 'branch', 'industrial', 'military', 'tourism', 'test'] }],
   operator: [{ k: 'operator' }, { k: 'operatorShort' }, { k: 'ref' }]
 };
 function edLabel(k){ var t = tx('f_' + k); return t === 'f_' + k ? k : t; }
