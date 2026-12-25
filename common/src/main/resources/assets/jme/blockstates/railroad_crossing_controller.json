@@ -1,0 +1,124 @@
+{
+  "variants": {
+    "facing=east,powered=false,turn=0": {
+      "model": "jme:block/railroad_crossing_controller"
+    },
+    "facing=east,powered=true,turn=0": {
+      "model": "jme:block/railroad_crossing_controller"
+    },
+    "facing=east,powered=false,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5"
+    },
+    "facing=east,powered=true,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5"
+    },
+    "facing=east,powered=false,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45"
+    },
+    "facing=east,powered=true,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45"
+    },
+    "facing=east,powered=false,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 90
+    },
+    "facing=east,powered=true,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 90
+    },
+    "facing=south,powered=false,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 90
+    },
+    "facing=south,powered=true,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 90
+    },
+    "facing=south,powered=false,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 90
+    },
+    "facing=south,powered=true,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 90
+    },
+    "facing=south,powered=false,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 90
+    },
+    "facing=south,powered=true,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 90
+    },
+    "facing=south,powered=false,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 180
+    },
+    "facing=south,powered=true,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 180
+    },
+    "facing=west,powered=false,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 180
+    },
+    "facing=west,powered=true,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 180
+    },
+    "facing=west,powered=false,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 180
+    },
+    "facing=west,powered=true,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 180
+    },
+    "facing=west,powered=false,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 180
+    },
+    "facing=west,powered=true,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 180
+    },
+    "facing=west,powered=false,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 270
+    },
+    "facing=west,powered=true,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5",
+      "y": 270
+    },
+    "facing=north,powered=false,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 270
+    },
+    "facing=north,powered=true,turn=0": {
+      "model": "jme:block/railroad_crossing_controller",
+      "y": 270
+    },
+    "facing=north,powered=false,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 270
+    },
+    "facing=north,powered=true,turn=1": {
+      "model": "jme:block/railroad_crossing_controller_22_5",
+      "y": 270
+    },
+    "facing=north,powered=false,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 270
+    },
+    "facing=north,powered=true,turn=2": {
+      "model": "jme:block/railroad_crossing_controller_45",
+      "y": 270
+    },
+    "facing=north,powered=false,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5"
+    },
+    "facing=north,powered=true,turn=3": {
+      "model": "jme:block/railroad_crossing_controller_67_5"
+    }
+  }
+}

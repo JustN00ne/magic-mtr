@@ -1,0 +1,11 @@
+{
+  "parent": "jme:item/bridge_creator",
+  "overrides": [
+    {
+      "predicate": {
+        "mtr:selected": 1
+      },
+      "model": "jme:item/bridge_creator_selected"
+    }
+  ]
+}

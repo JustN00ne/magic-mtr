@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "jme:block/universal_node"
+    }
+  }
+}

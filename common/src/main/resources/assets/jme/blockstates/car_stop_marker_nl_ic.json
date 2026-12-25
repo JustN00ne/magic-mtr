@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "jme:block/car_stop_marker_nl_ic"
+    },
+    "facing=west": {
+      "model": "jme:block/car_stop_marker_nl_ic",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "jme:block/car_stop_marker_nl_ic",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "jme:block/car_stop_marker_nl_ic",
+      "y": 270
+    }
+  }
+}

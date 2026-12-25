@@ -1,0 +1,8 @@
+# Universal rail node (licence notices: THIRD_PARTY_NOTICES)
+# map_Kd must be a full resource id (see axle_counter.mtl).
+newmtl universal_node_wood
+map_Kd jme:textures/block/universal_node_wood.png
+newmtl universal_node_metal
+map_Kd jme:textures/block/universal_node_metal.png
+newmtl universal_node_connected
+map_Kd jme:textures/block/universal_node_connected.png
